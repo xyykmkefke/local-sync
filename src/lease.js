@@ -29,8 +29,8 @@ function parseLease(content) {
 export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefault, confirmMs = 250, now = Date.now }) {
   let held = null // { owner, nonce, expiresAt, snapshotSha }
 
-  async function read() {
-    const cur = await backend.read(LEASE_FILE)
+  async function read(fresh = false) {
+    const cur = await backend.read(LEASE_FILE, fresh ? { fresh: true } : undefined)
     return { lease: parseLease(cur?.content), sha: cur?.sha ?? null }
   }
 
@@ -51,7 +51,7 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
     await backend.write(LEASE_FILE, JSON.stringify(next), { baseSha: sha })
     // 关键：写后等一小会儿再读回。并发抢占时后写者会覆盖，读回能发现自己已被顶掉。
     await sleep(confirmMs)
-    const { lease: seen } = await read()
+    const { lease: seen } = await read(true) // 确认必须用新数据，不能吃缓存
     if (!seen || seen.owner !== owner || seen.nonce !== nonce) {
       return { ok: false, reason: 'lost-confirm', holder: seen?.owner ?? null }
     }
@@ -93,6 +93,27 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
     return { ok: true, lease: next }
   }
 
+  /**
+   * 把快照与租约合并成一次多文件写入（M2 省请求的关键一步）：
+   * 同一次 PATCH 里既写快照、又把新的 snapshotSha 记进租约，少一次往返。
+   */
+  async function commitWithSnapshot(snapshotContent, snapshotBaseSha) {
+    if (!held) return { ok: false, reason: 'not-holding' }
+    const { lease: cur, sha } = await read()
+    if (cur && cur.nonce !== held.nonce) {
+      held = null
+      return { ok: false, reason: 'lost-lease' }
+    }
+    const snapshotSha = await contentSha(snapshotContent)
+    const nextLease = { ...held, snapshotSha }
+    const result = await backend.writeMany([
+      { name: SNAPSHOT_FILE, content: snapshotContent, baseSha: snapshotBaseSha ?? null },
+      { name: LEASE_FILE, content: JSON.stringify(nextLease), baseSha: sha ?? null },
+    ])
+    held = nextLease
+    return { ok: true, snapshotSha, lease: nextLease, result }
+  }
+
   /** 主动释放：owner 置空，留空文件比删文件更安全（少一次写失败面） */
   async function release() {
     if (!held) return { ok: true, released: false }
@@ -112,6 +133,7 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
     renew,
     release,
     publishSnapshotSha,
+    commitWithSnapshot,
     read,
     get held() { return held },
   }

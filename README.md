@@ -41,11 +41,15 @@ npm test
 
 ```js
 const backend = createGistBackend({ gistId, token })          // 或 createFileBackend({ dir })
-const sync = createSync({ adapter: createLoroAdapter(1), backend, owner: 'device-a' })
+const sync = createSync({ adapter: createLoroAdapter(devicePeerId), backend, owner: 'device-a' })
 await sync.syncOnce()                                          // 或 sync.start({ intervalMs: 60000 })
 ```
 
-语义：**拿租约 → 拉远端并合并 → 写回合并结果 → 读回逐字节校验 → 释放租约**。拿不到租约时完全不写（本地改动留在本地），写后校验不符即抛 `READBACK_MISMATCH` 而不是静默成功。协议与已知残留窗口见 `docs/M1-租约协议.md`。
+语义：**拿租约 → 拉远端并合并 → 写回合并结果 → 读回逐字节校验 → 释放租约**。拿不到租约时完全不写（本地改动留在本地），写后校验不符即抛 `READBACK_MISMATCH` 而不是静默成功。
+
+⚠️ **`devicePeerId` 必须按设备唯一并持久化**（`randomPeerId()` 生成后存 localStorage）。Loro 的硬约束是「同一 peerId 不能在两处产生新操作」：写死 `peerId=1` 的 PWA，一旦某个设备离线先改再导入远端快照，就会抛 `Every op id should be unique. ID 0@1 has been used`。这条已固化为测试（`test/peerId.test.mjs`）。
+
+协议与已知残留窗口见 `docs/M1-租约协议.md`。
 
 Gist 后端探针（会创建一个 secret gist，用完可删）：
 

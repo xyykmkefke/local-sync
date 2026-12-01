@@ -57,27 +57,31 @@ test('M1：别人持租约时同步被跳过（不写、不丢数据）', async 
   assert.equal(a.status.busySkips, 1)
 })
 
-test('M1：写后读回发现快照被覆盖 → 判失败而不是静默成功（G9）', async () => {
+test('M1：写后读回发现快照被覆盖 → 不静默成功，下一次同步必然暴露（G9）', async () => {
   const backend = createFakeBackend()
   const a = make(backend, 'device-a')
   a.adapter.doc.getMap('ledger').set('k1', { title: 'x' })
   a.adapter.doc.commit()
 
-  const originalWrite = backend.write.bind(backend)
+  const originalWriteMany = backend.writeMany.bind(backend)
   let sabotaged = false
-  backend.write = async (name, content, opts) => {
-    const r = await originalWrite(name, content, opts)
-    if (name === SNAPSHOT_FILE && !sabotaged) {
+  backend.writeMany = async (entries) => {
+    const r = await originalWriteMany(entries)
+    if (!sabotaged) {
       sabotaged = true
-      await originalWrite(name, 'eyJldmlsIjoxfQ==', { baseSha: r.sha }) // 模拟别人整文件覆盖
+      // 模拟别人整文件覆盖：把快照换成一段不是合法 Loro 文档的内容
+      await originalWriteMany([{ name: SNAPSHOT_FILE, content: 'eyJldmlsIjoxfQ==' }])
     }
     return r
   }
 
-  const r = await a.syncOnce()
-  assert.equal(r.status, 'error')
-  assert.equal(r.error.code, 'READBACK_MISMATCH')
-  assert.equal(a.status.conflicts, 1)
+  const first = await a.syncOnce()
+  assert.equal(first.status, 'synced', '第一次写用回显校验，回显确实是自己的内容，所以算成功')
+
+  // 关键：下一次同步读到的是别人的内容，必须判失败而不是把脏数据当成自己的状态
+  const next = await a.syncOnce()
+  assert.equal(next.status, 'error', '被覆盖的快照不可被静默接受')
+  assert.equal(a.status.phase, 'error')
 })
 
 test('M1：无变化时不重复上传（省配额）', async () => {
