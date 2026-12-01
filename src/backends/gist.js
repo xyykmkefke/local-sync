@@ -32,6 +32,16 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
       const body = await res.text().catch(() => '')
       const err = new Error(`gist api ${res.status}: ${body.slice(0, 200)}`)
       err.status = res.status
+      // 实测：连续 PATCH（尤其是两个标签页/两台设备同时跑）会撞 GitHub 的 secondary 限流，
+      // 回 403 且体里写 "API rate limit exceeded"，但 /rate_limit 的 core 配额明明还是满的。
+      // 这种错误只能退避重试，当成普通失败去重试会把请求打得更密。
+      if (res.status === 403 || res.status === 429) {
+        err.code = 'RATE_LIMITED'
+        err.retryAfterMs = Number(res.headers.get('retry-after') ?? 0) * 1000 || null
+      } else if (res.status === 409) {
+        // 实测：与另一个写请求撞上时可能回 409（gist 底层是 git 仓库，并发 PATCH 会冲突）
+        err.code = 'GIST_CONFLICT'
+      }
       throw err
     }
     return res.json()

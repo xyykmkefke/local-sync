@@ -28,6 +28,13 @@
   - peerId 持久化：`src/deviceId.js` `getOrCreatePeerId()`（localStorage、脏值重生成、storage 不可用降级并标 `persisted:false`）。
   - 原子性探针 + 合并写：`tools/gist-atomic-probe.mjs` 实测「一次 PATCH 写多文件只产生 1 个 revision」「4 类校验失败零副作用」→ `createGistBackend` 声明 `atomicMultiWrite: true`，`snapshotStore` 把分片 + manifest + 租约合并成一次写，分片同步 **7 → 6 次请求**；不支持该能力的后端仍走两段式。
   - 测试：**53 项全过**（新增续租 5、设备 id 6、合并写 2）。
+- **M3 演示应用：主体完成（2026-12-01）**
+  - 同步调试台 PWA（`app/`）：清单 CRUD、`<sync-status>` 面板、后端切换（localStorage「云」/ 真 Gist）、日志、清空本地云；manifest + sw.js + 512 PNG 图标。
+  - 三条通道各司其职：BroadcastChannel（同设备标签页零往返）、localStorage 后端（完整引擎）、Gist（真实网络）。
+  - 双标签验收（`npm run shot:console`，真操作 + 截图 + 断言）：peerId 不同、双向收敛 3 条、同步后刷新可恢复、console 0 报错。
+  - 看图修 4 处；顺手修 2 个真 bug：`LoroMap.get()` 返回值快照不能 `.set()`（编辑会抛 `cur.set is not a function`）、Gist 并发写 409 / secondary 限流 403 需要退避（新增 `GIST_CONFLICT` / `RATE_LIMITED` 错误码 + 指数退避）。
+  - 迁移指南 `docs/M3-迁移指南.md`；门禁 G5/G6 补测试（`test/compat.test.mjs`、`test/offline.test.mjs`）；测试累计 **63 项全过**。
+  - 未完成：浏览器 + 真 Gist 的**并发双设备**跑绿（409/403 限流窗口未过，见 `docs/M3-调试台与迁移.md` §4/§7）。
 
 ## 阻塞项 / 待决
 
