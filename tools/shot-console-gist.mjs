@@ -59,7 +59,17 @@ let browser
 try {
   const { chromium } = await import('playwright')
   browser = await chromium.launch({ channel: 'msedge', headless: true })
-  const url = `http://127.0.0.1:${port}/app/index.html`
+  const url = `http://127.0.0.1:${port}/app/index.html?auto=0` // 关掉定时自动同步，避免把配额打光
+
+  const rawSync = async (page, label, tries = 4) => {
+    for (let i = 0; i < tries; i++) {
+      const r = await page.evaluate(() => window.__app.rawSync())
+      const code = r.error?.code
+      if (r.status !== 'error' || !['RATE_LIMITED', 'GIST_CONFLICT'].includes(code) || i === tries - 1) return r
+      report.steps.push({ step: `${label} 第 ${i + 1} 次撞 ${code}，退避 6s`, status: r.status })
+      await page.waitForTimeout(6000)
+    }
+  }
 
   // 设备 A：一个全新的浏览器上下文（干净的 localStorage，等于另一台电脑）
   const ctxA = await browser.newContext({ viewport: { width: 1180, height: 880 }, deviceScaleFactor: 2 })
@@ -76,8 +86,8 @@ try {
   await a.waitForTimeout(300)
   await a.evaluate(() => window.__app.add('浏览器写给 Gist 的第一条'))
   await a.evaluate(() => window.__app.add('第二条（中文 + emoji 🚀）'))
-  const rA = await a.evaluate(() => window.__app.syncOnce())
-  report.steps.push({ step: '设备 A 直连 Gist 同步', status: rA.status, reason: rA.reason ?? null, requests: rA.requests, bytes: rA.bytes })
+  const rA = await rawSync(a, '设备 A 直连 Gist')
+  report.steps.push({ step: '设备 A 直连 Gist 同步', status: rA.status, reason: rA.reason ?? null, bytes: rA.bytes })
   await a.waitForTimeout(500)
   await a.screenshot({ path: path.join(OUT, 'console-gist-a.png') })
 
@@ -98,14 +108,13 @@ try {
   await b.waitForFunction(() => window.__app?.ready === true, null, { timeout: 20000 })
   await b.click('#useGist')
   await b.click('#saveGist')
-  const rB = await b.evaluate(() => window.__app.syncOnce())
-  await b.evaluate(() => window.__app.add('设备 B 也加一条'))
-  const rB2 = await b.evaluate(() => window.__app.syncOnce())
+  const rB = await rawSync(b, '设备 B 首次拉取')
   report.steps.push({ step: '设备 B 首次拉取', status: rB.status, items: await b.evaluate(() => window.__app.items()) })
-  report.steps.push({ step: '设备 B 加一条再推', result: rB2 })
-  await a.evaluate(() => window.__app.syncOnce())
-  await a.waitForTimeout(400)
-  report.steps.push({ step: '回到设备 A 同步后能看到 B 的条目', items: await a.evaluate(() => window.__app.items()) })
+  await b.evaluate(() => window.__app.add('设备 B 也加一条'))
+  const rB2 = await rawSync(b, '设备 B 推一条')
+  report.steps.push({ step: '设备 B 加一条再推', status: rB2.status, reason: rB2.reason ?? null })
+  const rA2 = await rawSync(a, '设备 A 回来拉取')
+  report.steps.push({ step: '回到设备 A 同步后能看到 B 的条目', status: rA2.status, items: await a.evaluate(() => window.__app.items()) })
 
   const files = await gh(`${API}/gists/${gist.id}`)
   report.steps.push({ step: 'Gist 上的文件', files: Object.keys(files.files), revisions: files.history.length })
