@@ -6,7 +6,7 @@
 
 ## 2. 状态
 
-**进行中 · M0/M1/M2 已落地**（2026-12-01）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`。
+**进行中 · M0/M1/M2/M3 已落地**（2026-12-01）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
 
 ## 3. 依赖与运行环境
 
@@ -39,6 +39,14 @@ npm run smoke:chunk
 
 # M2：状态面板截图（Edge 无头，产物在 docs/img/）
 npm run shot:status
+
+# M3：同步调试台（PWA）。起服务后用 Edge 手动开两个标签页看
+npm run app            # → http://127.0.0.1:5173/app/index.html
+# M3：双标签页自动验收（真操作、真截图、真断言）
+npm run shot:console
+# M3：浏览器直连真 Gist 的双设备验收（临时 gist，跑完即删）
+#   PowerShell: $env:GITHUB_TOKEN = (gh auth token); npm run shot:console:gist
+npm run shot:console:gist
 
 npm test
 ```
@@ -80,6 +88,23 @@ Gist 的硬约束（内容 ≥ 约 1MB 会被截断）是这层的起因。默�
 ```
 
 零框架 Web Component，只读 `sync.status`：显示已同步 / 合并中 / 别的设备在写 / 同步失败，本地改动、远端改动、已合并、冲突四格计数，以及存储方式、快照大小、请求数、上次同步时间。截图见 `docs/img/status-gallery.png`，细节见 `docs/M2-分片与状态面板.md`。
+
+⚠️ 那四格计数是**打开页面以来的累计次数**，不是「还有几条待同步」。
+
+### 4.4 同步调试台（M3）
+
+`app/` 是一个可安装的 PWA：清单 CRUD、同步状态面板、后端切换（localStorage 当「云」/ 真 Gist）、日志。两个标签页各写几条就能看着它们收敛——一条走 BroadcastChannel（零往返），一条走完整同步引擎。
+
+```bash
+npm run app     # http://127.0.0.1:5173/app/index.html
+npm run shot:console   # Edge 双标签页自动操作 + 截图 + 断言
+```
+
+三个接入时最容易踩的点（都已固化成测试或写进文档）：
+
+- **同一设备的多个标签页不能共用 peerId**：会话级用 `getOrCreatePeerId({ storage: sessionStorage, key: 'local-sync:tabPeerId' })`，否则广播快照必撞 `Every op id should be unique`。
+- **`LoroMap.get(key)` 返回的是值快照，不是可写的子 map**：`map.get(k).set(...)` 会报 `cur.set is not a function`，要改字段就整条 `map.set(k, {...})`。
+- **Gist 写路径必须能退避**：并发 PATCH 会 409（`GIST_CONFLICT`），短期高频写会撞 secondary 限流 403（`RATE_LIMITED`，`/rate_limit` 却显示配额充足）。`syncOnce` 只返回状态，重试策略在调用方（调试台里是指数退避）。
 
 Gist 后端探针（会创建一个 secret gist，用完可删）：
 

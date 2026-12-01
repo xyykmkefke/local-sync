@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>同步调试台 · local-sync</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon-512.png">
+<meta name="theme-color" content="#0f172a">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="dotmark"></span>
+    <b>同步调试台</b>
+    <span class="tag">local-sync</span>
+  </div>
+  <div class="who" id="who">标签页 — · 同伴 —</div>
+</header>
+
+<main>
+  <section class="card list">
+    <div class="row-head">
+      <h2>共享清单</h2>
+      <span class="muted" id="count">0 条</span>
+    </div>
+    <div class="add">
+      <input id="newText" placeholder="写点什么，然后加进去" autocomplete="off">
+      <button id="addBtn" class="primary">添加</button>
+    </div>
+    <ul id="items" class="items"></ul>
+    <p class="muted tiny">打开两个标签页，各改几条，再各自点「同步」——看它们如何收敛。</p>
+  </section>
+
+  <aside class="side">
+    <sync-status id="panel" heading="同步状态"></sync-status>
+    <p class="muted tiny note">面板计数自本页打开起累计，不是当前待办数。</p>
+
+    <div class="card">
+      <div class="row-head"><h2>后端</h2><span class="muted tiny" id="backendName">本地存储</span></div>
+      <div class="btns">
+        <button id="useLocal">用本地存储</button>
+        <button id="useGist">用 Gist</button>
+      </div>
+      <div class="gist" id="gistBox" hidden>
+        <label>GitHub token（只存本机 localStorage）<input id="token" placeholder="ghp_… / github_pat_…" autocomplete="off"></label>
+        <label>Gist id<input id="gistId" placeholder="32 位 gist id" autocomplete="off"></label>
+        <button id="saveGist" class="primary">连接这个 Gist</button>
+      </div>
+      <div class="btns">
+        <button id="syncBtn" class="primary">同步一次</button>
+        <button id="clearBtn">清空本地"云"</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row-head"><h2>日志</h2><span class="muted tiny" id="role">—</span></div>
+      <ol class="log" id="log"></ol>
+    </div>
+  </aside>
+</main>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

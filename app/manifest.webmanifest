@@ -1,0 +1,14 @@
+{
+  "name": "同步调试台 · local-sync",
+  "short_name": "同步调试台",
+  "description": "两个标签页改同一份 CRDT 文档，看它怎么在你的 Gist 上收敛。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f8fb",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

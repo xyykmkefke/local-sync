@@ -29,6 +29,7 @@ const server = http.createServer((req, resp) => {
 })
 
 const port = Number(process.env.PORT || 5173)
+const entry = process.argv[2] || '/demo/status.html'
 server.listen(port, '127.0.0.1', () => {
-  console.log(`状态面板：http://127.0.0.1:${port}/demo/status.html`)
+  console.log(`打开：http://127.0.0.1:${port}${entry}`)
 })
