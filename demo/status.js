@@ -4,8 +4,14 @@ import { defineSyncStatus, SyncStatusElement } from '../src/ui/sync-status.js'
 import { createSync } from '../src/createSync.js'
 import { createLease } from '../src/lease.js'
 import { createFakeBackend } from '../src/backends/fake.js'
+import { getOrCreatePeerId, PEER_ID_KEY } from '../src/deviceId.js'
 
 defineSyncStatus()
+
+// 真实走 localStorage：同一浏览器两个标签页会拿到同一个 peerId，刷新也不变
+const ME = getOrCreatePeerId()
+const peer = (n) => (ME.peerId + n) % 0xffffffff || 1
+window.__deviceId = { ...ME, key: PEER_ID_KEY }
 
 const fastSleep = (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 6)))
 
@@ -47,13 +53,13 @@ const fill = (adapter, n, tag) => {
 // ── 情景 ────────────────────────────────────────────────────────────
 async function scFresh() {
   const backend = createFakeBackend()
-  const a = mk({ backend, owner: '设备 A', peerId: 11 })
+  const a = mk({ backend, owner: '设备 A', peerId: peer(0) })
   return { title: '首次加载 · 还没同步', status: jsonSafe(a.status) }
 }
 
 async function scSynced() {
   const backend = createFakeBackend()
-  const a = mk({ backend, owner: '设备 A', peerId: 11 })
+  const a = mk({ backend, owner: '设备 A', peerId: peer(0) })
   fill(a.adapter, 3, '本地')
   await a.syncOnce()
   return { title: '只推本地改动', status: jsonSafe(a.status) }
@@ -61,10 +67,10 @@ async function scSynced() {
 
 async function scMerged() {
   const backend = createFakeBackend()
-  const b = mk({ backend, owner: '设备 B', peerId: 12 })
+  const b = mk({ backend, owner: '设备 B', peerId: peer(1) })
   fill(b.adapter, 2, 'B')
   await b.syncOnce() // B 先推两条
-  const a = mk({ backend, owner: '设备 A', peerId: 11 })
+  const a = mk({ backend, owner: '设备 A', peerId: peer(0) })
   fill(a.adapter, 2, 'A')
   await a.syncOnce() // A 带着自己的两条，同时收到 B 的两条
   return { title: '双设备合并 · 两边都有改动', status: jsonSafe(a.status), state: a.adapter.state() }
@@ -72,12 +78,12 @@ async function scMerged() {
 
 async function scBusy() {
   const backend = createFakeBackend()
-  const seed = mk({ backend, owner: '设备 B', peerId: 12 })
+  const seed = mk({ backend, owner: '设备 B', peerId: peer(1) })
   fill(seed.adapter, 2, 'B')
   await seed.syncOnce()
   const holder = createLease({ backend, owner: '设备 B', confirmMs: 5, sleep: fastSleep })
   await holder.acquire() // B 拿着租约不放
-  const a = mk({ backend, owner: '设备 A', peerId: 11 })
+  const a = mk({ backend, owner: '设备 A', peerId: peer(0) })
   fill(a.adapter, 1, 'A')
   await a.syncOnce() // → busy
   return { title: '另一台设备正在写', status: jsonSafe(a.status) }
@@ -85,10 +91,10 @@ async function scBusy() {
 
 async function scPeerConflict() {
   const backend = createFakeBackend()
-  const b = mk({ backend, owner: '设备 B', peerId: 77 })
+  const b = mk({ backend, owner: '设备 B', peerId: peer(0) })
   fill(b.adapter, 2, 'B')
   await b.syncOnce()
-  const a = mk({ backend, owner: '设备 A', peerId: 77 }) // 故意同一个 peerId
+  const a = mk({ backend, owner: '设备 A', peerId: peer(0) }) // 故意同一个 peerId
   fill(a.adapter, 1, 'A')
   await a.syncOnce() // → apply 时撞 op id
   return { title: 'peerId 撞车 · 真错误码', status: jsonSafe(a.status) }
@@ -96,7 +102,7 @@ async function scPeerConflict() {
 
 async function scChunked() {
   const backend = createFakeBackend()
-  const a = mk({ backend, owner: '设备 A', peerId: 11, chunkChars: 300 })
+  const a = mk({ backend, owner: '设备 A', peerId: peer(0), chunkChars: 300 })
   fill(a.adapter, 30, '条目')
   await a.syncOnce()
   const files = Object.keys(backend.snapshot())
@@ -108,7 +114,7 @@ const SCENARIOS = { fresh: scFresh, synced: scSynced, merged: scMerged, busy: sc
 // ── 实时面板 ─────────────────────────────────────────────────────────
 const liveEl = document.getElementById('live')
 const liveBackend = createFakeBackend()
-const liveSync = mk({ backend: liveBackend, owner: '设备 A', peerId: 11 })
+const liveSync = mk({ backend: liveBackend, owner: '设备 A', peerId: peer(0) })
 liveEl.bind(liveSync, { intervalMs: 600 })
 
 document.getElementById('act-local').onclick = () => fill(liveSync.adapter, 1, '手写' + Math.floor(Math.random() * 1e4))
@@ -157,3 +163,4 @@ window.demo = {
 }
 
 renderGallery()
+

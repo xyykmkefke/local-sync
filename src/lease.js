@@ -28,6 +28,11 @@ function parseLease(content) {
  */
 export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefault, confirmMs = 250, now = Date.now }) {
   let held = null // { owner, nonce, expiresAt, snapshotSha }
+  // 自动续租：长上传（Gist 一次同步能到十几秒）必须有人在租约过期前把 expiresAt 往后推，否则中途丢租
+  let renewTimer = null
+  let renewing = null
+  let paused = false
+  let lostReason = null
 
   async function read(fresh = false) {
     const cur = await backend.read(LEASE_FILE, fresh ? { fresh: true } : undefined)
@@ -131,6 +136,46 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
     return { ok: true, snapshotSha, lease: nextLease, result }
   }
 
+  /**
+   * 启动自动续租。interval 默认 TTL/3，留出两次失败的余量。
+   * 续租与提交写的是同一个 lease.json，提交期间必须 quiet() 暂停，否则 baseSha 会打架。
+   */
+  function startAutoRenew({ intervalMs = Math.max(1_000, Math.floor(ttlMs / 3)) } = {}) {
+    stopAutoRenew()
+    lostReason = null
+    paused = false
+    renewTimer = setInterval(() => {
+      if (paused || !held || renewing) return
+      renewing = (async () => {
+        try {
+          const r = await renew()
+          if (!r.ok) lostReason = r
+        } catch (e) {
+          lostReason = { ok: false, reason: 'error', error: e }
+        } finally {
+          renewing = null
+        }
+      })()
+    }, intervalMs)
+    if (renewTimer.unref) renewTimer.unref()
+
+    return {
+      stop: stopAutoRenew,
+      quiet: async () => {
+        paused = true
+        if (renewing) await renewing
+      },
+      resume: () => { paused = false },
+      lost: () => lostReason,
+      intervalMs,
+    }
+  }
+
+  function stopAutoRenew() {
+    if (renewTimer) clearInterval(renewTimer)
+    renewTimer = null
+  }
+
   /** 主动释放：owner 置空，留空文件比删文件更安全（少一次写失败面） */
   async function release() {
     if (!held) return { ok: true, released: false }
@@ -153,6 +198,8 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
     prepareCommit,
     commitWithSnapshot,
     read,
+    startAutoRenew,
+    stopAutoRenew,
     get held() { return held },
   }
 }

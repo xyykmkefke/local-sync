@@ -70,6 +70,9 @@ export function createSync({
       return { status: 'busy', reason: got.reason, holder: got.holder ?? null }
     }
 
+    // 拿到租约后立刻起心跳：Gist 一次同步可能十几秒，TTL 30s 会被吃掉
+    const hb = lease.startAutoRenew()
+
     try {
       status.phase = 'merging'
       const remote = await store.read()
@@ -94,6 +97,15 @@ export function createSync({
 
       if (changed) {
         status.phase = 'uploading'
+        // 提交期间暂停续租（续租与提交写的是同一个 lease.json，baseSha 会打架）
+        await hb.quiet()
+        const lost = hb.lost()
+        if (lost) {
+          const err = new Error(`租约已丢（${lost.reason}），本次未写入：本地改动留在本地`)
+          err.code = 'LEASE_LOST'
+          err.reason = lost.reason
+          throw err
+        }
         const prep = await lease.prepareCommit(sha)
         if (!prep.ok) {
           status.phase = 'busy'
@@ -102,6 +114,7 @@ export function createSync({
         }
         // 小快照：快照 + 租约一次 PATCH；大快照：分片多次 PATCH，manifest 是提交点
         const res = await store.write(bytes, { rev: remote?.rev ?? null, prevMode: remote?.mode ?? null, leaseEntry: prep.entry })
+        hb.resume()
         status.snapshotSha = res.sha
         status.mode = res.mode
       } else {
@@ -124,6 +137,7 @@ export function createSync({
       if (e?.code === 'READBACK_MISMATCH' || e?.code === 'VERSION_CONFLICT') status.conflicts++
       return { status: 'error', stage: 'sync', error: e }
     } finally {
+      hb.stop()
       try { await lease.release() } catch { /* 释放失败不影响本次结果，下次靠过期 */ }
       backend.endPass?.()
       running = false

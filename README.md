@@ -46,14 +46,15 @@ npm test
 ## 4.1 接入示例（三行）
 
 ```js
-const backend = createGistBackend({ gistId, token })          // 或 createFileBackend({ dir })
-const sync = createSync({ adapter: createLoroAdapter(devicePeerId), backend, owner: 'device-a' })
-await sync.syncOnce()                                          // 或 sync.start({ intervalMs: 60000 })
+const backend = createGistBackend({ gistId, token })                       // 或 createFileBackend({ dir })
+const { peerId } = getOrCreatePeerId()                                     // 每台设备唯一、落 localStorage
+const sync = createSync({ adapter: createLoroAdapter(peerId), backend, owner: 'device-a' })
+await sync.syncOnce()                                                      // 或 sync.start({ intervalMs: 60000 })
 ```
 
-语义：**拿租约 → 拉远端并合并 → 写回合并结果 → 读回逐字节校验 → 释放租约**。拿不到租约时完全不写（本地改动留在本地），写后校验不符即抛 `READBACK_MISMATCH` 而不是静默成功。
+语义：**拿租约 → 拉远端并合并 → 写回合并结果 → 读回逐字节校验 → 释放租约**。拿不到租约时完全不写（本地改动留在本地），写后校验不符即抛 `READBACK_MISMATCH` 而不是静默成功。同步期间自动续租（TTL/3 一次心跳），提交那一刻暂停心跳避免 `lease.json` 的 baseSha 打架；心跳发现被顶掉则抛 `LEASE_LOST` 并放弃写入。
 
-⚠️ **`devicePeerId` 必须按设备唯一并持久化**（`randomPeerId()` 生成后存 localStorage）。Loro 的硬约束是「同一 peerId 不能在两处产生新操作」：写死 `peerId=1` 的 PWA，一旦某个设备离线先改再导入远端快照，就会抛 `Every op id should be unique. ID 0@1 has been used`。这条已固化为测试（`test/peerId.test.mjs`）。
+⚠️ **`devicePeerId` 必须按设备唯一并持久化**：用 `getOrCreatePeerId()`（`src/deviceId.js`，落 `localStorage`，脏值/越界值自动重生成，storage 不可用时降级为不持久化并标 `persisted:false`）。Loro 的硬约束是「同一 peerId 不能在两处产生新操作」：写死 `peerId=1` 的 PWA，一旦某个设备离线先改再导入远端快照，就会抛 `Every op id should be unique. ID 0@1 has been used`；每次启动随机则会历史分叉。这条已固化为测试（`test/peerId.test.mjs`、`test/deviceId.test.mjs`）。
 
 协议与已知残留窗口见 `docs/M1-租约协议.md`。
 
