@@ -83,6 +83,23 @@ try {
   })
 
   report.push({ errors, scenarios })
+
+  // 设备 id：同一浏览器刷新前后必须是同一个值（持久化才算成立）
+  const before = await page.evaluate(() => ({ id: window.__deviceId, stored: localStorage.getItem(window.__deviceId.key) }))
+  await page.reload({ waitUntil: 'load' })
+  await page.waitForFunction(() => window.__galleryReady === true, null, { timeout: 20000 })
+  const after = await page.evaluate(() => ({ id: window.__deviceId, stored: localStorage.getItem(window.__deviceId.key) }))
+  report.push({
+    deviceId: {
+      before: before.id.peerId,
+      after: after.id.peerId,
+      persistedAcrossReload: before.id.peerId === after.id.peerId,
+      storedKey: after.id.key,
+      storedValue: after.stored,
+      firstVisitCreated: before.id.created,
+    },
+  })
+
   console.log(JSON.stringify(report, null, 2))
 } finally {
   if (browser) await browser.close()

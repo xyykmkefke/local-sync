@@ -22,12 +22,15 @@
   - 顺带修掉两个真问题：raw fallback 在大文件上会 socket 断/超时（现重试 2 次 + `RAW_FETCH_FAILED`）；旧实现一次性补齐所有截断文件，会把整口 gist 卡到 `list()`/`remove()` 都做不了（现改懒加载，`test/gist-raw.test.mjs` 锁死）。
   - 面板（第 3 项）：`src/ui/sync-status.js`（Web Component，Shadow DOM，零依赖）+ `src/ui/syncStatusView.js`（纯函数视图模型）；`status` 新增 `localChanges/remoteChanges/merges/holder/last`。
   - 验收：6 个真实情景截图（`docs/img/`，含分片、忙、peerId 撞车），溢出与控制台报错为 0；看图修掉头部重复、忙态不点名、提示条配色三处。
-  - 测试：**40 项全过**。细节见 `docs/M2-分片与状态面板.md`。
-- 待收尾：租约续期接入、peerId 持久化封装。详见 `docs/M1-租约协议.md` §6。
+  - 测试：当时 **40 项全过**（现为 51，见下）。细节见 `docs/M2-分片与状态面板.md`。
+- **M1/M2 收尾：完成（2026-12-01）**
+  - 租约续期接入 `syncOnce`：默认 TTL/3 心跳续租，提交前 `quiet()` 暂停（避开同一文件 baseSha 冲突），心跳察觉被顶掉即抛 `LEASE_LOST` 不写。
+  - peerId 持久化：`src/deviceId.js` `getOrCreatePeerId()`（localStorage、脏值重生成、storage 不可用降级并标 `persisted:false`）。
+  - 测试：**51 项全过**（新增续租 5 项、设备 id 6 项）。
 
 ## 阻塞项 / 待决
 
-1. **双写丢库**：Gist 写侧无 CAS（实测 `If-Match` 返回 400），双设备同时写会静默丢一整库。M1 前必须定下补偿方案（单写者租约 lock 文件 或 按 sha 分文件写）。`src/backends/memory.js` 已落地「base sha 不符即 VERSION_CONFLICT」的起点。
+1. **双写丢库（已由租约兜住，残余窗口已知）**：Gist 写侧无 CAS（实测 `If-Match` 返回 400）。单写者租约 + 写后读回把「双方都以为持有」的窗口压到极小，但**仍客观存在**（`test/lease.test.mjs` 有专门用例断言该窗口）。要不要换「按 sha 分文件写」或加服务端校验，需产品决策。
 2. **wasm 4 MB 是必须接受的成本**：若目标含轻量 PWA，需要在 M1 给出 Yjs 轻量路径（无 wasm）作为可选。
 3. **≥1MB 分片：已解决（M2）**。快照超过 `chunkChars` 自动切片 + manifest 提交点，默认 300k 字符把每个远端文件压在截断线下；截断线以上的历史文件走 `raw_url`，失败时报 `RAW_FETCH_FAILED`。剩下的是 raw 本身的网络可靠性（1.4MB 实测被对端掐断），不是协议问题。
 4. **范围守线**：只做 Git/Gist/文件后端；WS 传输层已被 Loro Protocol / y-websocket 覆盖，超出即拒。
