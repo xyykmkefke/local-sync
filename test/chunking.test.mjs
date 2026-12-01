@@ -120,6 +120,32 @@ test('分片：阈值放大后切回单文件，旧 manifest 与旧分片被清�
   assert.equal(files.filter((f) => f.includes('.part-')).length, 0, '旧分片必须清理')
 })
 
+test('分片：后端声明原子多文件写 → 分片与 manifest 合并成一次写（少一次往返）', async () => {
+  const backend = createFakeBackend({ atomicMultiWrite: true })
+  const a = mk(backend, 'a', 300, 1)
+  fill(a.adapter, 60)
+  const r = await a.syncOnce()
+  assert.equal(r.status, 'synced')
+  assert.equal(r.mode, 'chunked')
+
+  assert.equal(backend.writeManyCalls.length, 1, `原子后端应只写一次，实际 ${backend.writeManyCalls.length} 次`)
+  const batch = backend.writeManyCalls[0]
+  assert.ok(batch.includes(MANIFEST_FILE), '同一次写入里必须带 manifest')
+  assert.ok(batch.filter((n) => n.includes('.part-')).length > 1, '同一次写入里必须带全部分片')
+  assert.ok(batch.includes('lease.json'), '租约也应在同一批里（省一次往返）')
+})
+
+test('分片：非原子后端仍走两段式（先分片、后 manifest 提交点）', async () => {
+  const backend = createFakeBackend() // 默认 atomicMultiWrite=false
+  const a = mk(backend, 'a', 300, 1)
+  fill(a.adapter, 60)
+  const r = await a.syncOnce()
+  assert.equal(r.mode, 'chunked')
+  assert.equal(backend.writeManyCalls.length, 2, `非原子后端应写两次，实际 ${backend.writeManyCalls.length} 次`)
+  assert.ok(!backend.writeManyCalls[0].includes(MANIFEST_FILE), '第一次不该带 manifest')
+  assert.ok(backend.writeManyCalls[1].includes(MANIFEST_FILE), '第二次必须是 manifest 提交点')
+})
+
 test('单文件兼容：只存在旧版 sync.loro.b64 时仍能读（向后兼容）', async () => {
   const backend = createFakeBackend()
   const a = mk(backend, 'a', 1_000_000, 1)
