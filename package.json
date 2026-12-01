@@ -1,0 +1,27 @@
+{
+  "name": "local-sync",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "把 CRDT 文档同步到用户自己的 GitHub Gist / 仓库 / 本地文件的同步层：不造算法、不依赖自建服务器。",
+  "keywords": [
+    "crdt",
+    "offline-first",
+    "gist",
+    "sync",
+    "pwa"
+  ],
+  "scripts": {
+    "probe:yjs": "node tools/probe-yjs.mjs",
+    "probe:loro": "node tools/probe-loro.mjs",
+    "probe:browser": "node tools/probe-browser.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "loro-crdt": "1.19.1",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.1"
+  }
+}
