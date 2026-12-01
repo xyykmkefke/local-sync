@@ -61,3 +61,26 @@ test('UI：字节数按量级格式化', () => {
   assert.equal(f(1331), '1.3 KB')
   assert.equal(f(1_500_000), '1.43 MB')
 })
+
+test('UI：退避 0 次时显示「—」，不占地方也不误导', () => {
+  const v = deriveView({ phase: 'idle', lastSyncAt: now, retries: 0 }, { now })
+  assert.equal(v.meta.find((m) => m.key === 'retry').value, '—')
+  assert.equal(v.hint, null, '没退避也没错误就不该出提示')
+})
+
+test('UI：限流退避后失败 → 说清「退避几次、共等多久」，不只是甩一个错误码', () => {
+  const v = deriveView({ phase: 'error', lastError: { code: 'RATE_LIMITED', message: 'API rate limit exceeded' }, retries: 3, retryWaitMs: 13_500 }, { now })
+  assert.equal(v.tone, 'bad')
+  assert.match(v.hint, /^RATE_LIMITED：/)
+  assert.match(v.hint, /退避 3 次/)
+  assert.match(v.hint, /共等 14 秒/, '13.5s 应四舍五入到 14 秒')
+  assert.equal(v.meta.find((m) => m.key === 'retry').value, '3 次')
+})
+
+test('UI：没报错但确实让过（对方占租约）→ 也要说明，不能装作什么都没发生', () => {
+  const v = deriveView({ phase: 'idle', lastSyncAt: now, retries: 2, retryWaitMs: 4500, retryCode: 'BUSY' }, { now })
+  assert.equal(v.tone, 'ok')
+  assert.match(v.hint, /让了 2 次/)
+  assert.match(v.hint, /BUSY/)
+  assert.equal(v.meta.find((m) => m.key === 'retry').value, '2 次')
+})

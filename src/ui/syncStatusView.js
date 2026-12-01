@@ -47,7 +47,15 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
   const err = status.lastError
   if (err) {
     tone = 'bad'
-    hint = err.code ? `${err.code}：${trim(err.message)}` : trim(String(err.message ?? err))
+    const base = err.code ? `${err.code}：${trim(err.message)}` : trim(String(err.message ?? err))
+    const retried = status.retries ?? 0
+    hint = retried
+      ? `${base}（本轮已退避 ${retried} 次、共等 ${Math.round((status.retryWaitMs ?? 0) / 1000)} 秒）`
+      : base
+  }
+  // 没有错误但确实退避过（比如对方占着租约）：也要说清楚，否则用户以为「什么都没发生」
+  if (!err && (status.retries ?? 0) > 0) {
+    hint = `这一轮让了 ${status.retries} 次（共等 ${Math.round((status.retryWaitMs ?? 0) / 1000)} 秒）${status.retryCode ? '，原因 ' + status.retryCode : ''}`
   }
 
   const requests = status.requests ?? 0
@@ -67,6 +75,7 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
       { key: 'mode', label: '存储', value: status.mode === 'chunked' ? '分片 + manifest' : status.mode === 'single' ? '单文件' : '—' },
       { key: 'bytes', label: '快照', value: fmtBytes(status.bytes) },
       { key: 'requests', label: '请求数', value: requests ? String(requests) : '—' },
+      { key: 'retry', label: '退避', value: status.retries ? `${status.retries} 次` : '—' },
       { key: 'last', label: '上次同步', value: fmtAgo(status.lastSyncAt, now) },
       { key: 'sha', label: '指纹', value: status.snapshotSha ? status.snapshotSha.slice(0, 10) : '—' },
     ],
