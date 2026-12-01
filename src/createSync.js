@@ -37,17 +37,21 @@ export function createSync({
     if (running) return { status: 'skipped', reason: 'in-flight' }
     running = true
     status.phase = 'acquiring'
+    // 一个 pass 内的读共享一次 GET（Gist 后端实现缓存），pass 结束即失效
+    backend.beginPass?.()
     let got
     try {
       got = await lease.acquire()
     } catch (e) {
       running = false
+      backend.endPass?.()
       status.phase = 'error'
       status.lastError = e
       return { status: 'error', stage: 'acquire', error: e }
     }
     if (!got.ok) {
       running = false
+      backend.endPass?.()
       status.phase = 'busy'
       status.busySkips++
       return { status: 'busy', reason: got.reason, holder: got.holder ?? null }
@@ -64,17 +68,14 @@ export function createSync({
 
       if (changed) {
         status.phase = 'uploading'
-        await backend.write(SNAPSHOT_FILE, want, { baseSha: remote?.sha ?? null })
-        // G8/G9：写后读回，字节不等即判失败（截断、被覆盖都会在这里露出）
-        const back = await backend.read(SNAPSHOT_FILE)
-        if (!back || back.content !== want) {
-          status.conflicts++
-          const err = new Error('read-back mismatch：快照被覆盖或截断')
-          err.code = 'READBACK_MISMATCH'
-          throw err
+        // 快照与租约一次写完；写后用 PATCH 回显逐字节校验（G8/G9）
+        const commit = await lease.commitWithSnapshot(want, remote?.sha ?? null)
+        if (!commit.ok) {
+          status.phase = 'busy'
+          status.busySkips++
+          return { status: 'busy', reason: commit.reason }
         }
-        status.snapshotSha = back.sha
-        await lease.publishSnapshotSha(back.sha)
+        status.snapshotSha = commit.snapshotSha
       } else {
         status.snapshotSha = remote.sha
       }
@@ -87,9 +88,11 @@ export function createSync({
     } catch (e) {
       status.phase = 'error'
       status.lastError = e
+      if (e?.code === 'READBACK_MISMATCH' || e?.code === 'VERSION_CONFLICT') status.conflicts++
       return { status: 'error', stage: 'sync', error: e }
     } finally {
       try { await lease.release() } catch { /* 释放失败不影响本次结果，下次靠过期 */ }
+      backend.endPass?.()
       running = false
     }
   }

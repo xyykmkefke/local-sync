@@ -27,6 +27,30 @@ export function createFakeBackend({ latencyMs = 0, honorBaseSha = false } = {}) 
       writes.push({ name, sha, at: Date.now() })
       return { sha }
     },
+    async writeMany(entries) {
+      await wait()
+      if (honorBaseSha) {
+        for (const e of entries) {
+          const cur = files.get(e.name)
+          if ((cur?.sha ?? null) !== (e.baseSha ?? null)) {
+            const err = new Error(`base version mismatch: ${e.name}`)
+            err.code = 'VERSION_CONFLICT'
+            throw err
+          }
+        }
+      }
+      const out = {}
+      for (const e of entries) {
+        const sha = await contentSha(e.content)
+        files.set(e.name, { content: e.content, sha })
+        writes.push({ name: e.name, sha, at: Date.now() })
+        out[e.name] = { sha }
+      }
+      return out
+    },
+    beginPass() {},
+    endPass() {},
+
     snapshot() {
       return Object.fromEntries(files)
     },

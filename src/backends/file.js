@@ -19,6 +19,38 @@ export function createFileBackend({ dir } = {}) {
         throw e
       }
     },
+    /** 多文件写入：先逐个校验 baseSha，再逐个原子替换，最后读回校验 */
+    async writeMany(entries) {
+      const out = {}
+      for (const e of entries) {
+        const cur = await this.read(e.name)
+        if ((cur?.sha ?? null) !== (e.baseSha ?? null)) {
+          const err = new Error(`base version mismatch: ${e.name}`)
+          err.code = 'VERSION_CONFLICT'
+          throw err
+        }
+      }
+      await fs.mkdir(dir, { recursive: true })
+      for (const e of entries) {
+        const tmp = file(e.name + '.tmp-' + process.pid)
+        await fs.writeFile(tmp, e.content, 'utf8')
+        await fs.rename(tmp, file(e.name))
+      }
+      for (const e of entries) {
+        const back = await this.read(e.name)
+        if (!back || back.content !== e.content) {
+          const err = new Error(`read-back mismatch: ${e.name}`)
+          err.code = 'READBACK_MISMATCH'
+          throw err
+        }
+        out[e.name] = { sha: back.sha }
+      }
+      return out
+    },
+
+    beginPass() {},
+    endPass() {},
+
     async write(name, content, { baseSha = null } = {}) {
       const cur = await this.read(name)
       if ((cur?.sha ?? null) !== baseSha) {
