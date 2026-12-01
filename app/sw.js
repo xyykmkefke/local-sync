@@ -1,5 +1,8 @@
-// 最小 Service Worker：缓存应用外壳（含 wasm 与库里用到的模块），断网也能打开。
-const VERSION = 'ls-console-v1'
+// 最小 Service Worker：缓存应用外壳（含库里用到的模块），断网也能打开。
+// 注意 vendor 里必须是 loro-crdt 的 web 构建（fetch 加载 wasm），不是 browser 构建：
+// browser 构建用同步 XHR 取 wasm，Service Worker 拦不到同步请求，断网时页面能开、应用起不来。
+// 4.2 MB 的 wasm 不进预缓存，靠 install 容忍失败 + activate 后台补 + fetch 钩子动态缓存。
+const VERSION = 'ls-console-v4'
 const SHELL = [
   './',
   './index.html',
@@ -8,10 +11,15 @@ const SHELL = [
   './loroAdapter.js',
   './localBackend.js',
   './manifest.webmanifest',
-  './vendor/loro/index.js',
-  './vendor/loro/loro_wasm.js',
-  './vendor/loro/loro_wasm_bg.js',
-  './vendor/loro/loro_wasm_bg.wasm',
+  './vendor/loro-web/index.js',
+  './vendor/loro-web/loro_wasm.js',
+  './vendor/loro-web/snippets/loro-wasm-87e0eb8593f66d55/inline0.js',
+  './vendor/loro-web/snippets/loro-wasm-87e0eb8593f66d55/inline1.js',
+  './vendor/loro-web/snippets/loro-wasm-87e0eb8593f66d55/inline2.js',
+  './icons/icon-512.png',
+  // 4.2 MB 的 loro_wasm_bg.wasm 故意不放进预缓存清单：它会让 install 变慢，
+  // 装到一半断网就整份缓存失败（实测踩过：cache 里 0 条、controller 永远 false）。
+  // 改成装完之后在后台慢慢补（见 activate），wasm 首次加载也会被 fetch 钩子缓存。
   '../src/createSync.js',
   '../src/lease.js',
   '../src/snapshotStore.js',
@@ -26,11 +34,33 @@ const SHELL = [
   '../src/backends/fake.js',
 ]
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()))
+  e.waitUntil(
+    (async () => {
+      const c = await caches.open(VERSION)
+      // 逐个 add + allSettled：addAll 只要有一个失败就整份回滚（实测：装到一半断网 →
+      // cache 里 0 条、controller 永远 false，应用再也打不开）。这里失败也保留已写入的部分。
+      const urls = [...SHELL, './vendor/loro-web/loro_wasm_bg.wasm']
+      await Promise.allSettled(urls.map((u) => c.add(u)))
+      await self.skipWaiting()
+    })(),
+  )
 })
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
+    (async () => {
+      const keys = await caches.keys()
+      await Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))
+      await self.clients.claim()
+      // 装完之后再补大文件（失败不影响可用性，下次加载还有机会）
+      try {
+        const c = await caches.open(VERSION)
+        if (!(await c.match('./vendor/loro-web/loro_wasm_bg.wasm'))) {
+          await c.add('./vendor/loro-web/loro_wasm_bg.wasm')
+        }
+      } catch {
+        /* 后台补齐失败就靠后续动态缓存 */
+      }
+    })(),
   )
 })
 self.addEventListener('fetch', (e) => {
@@ -38,14 +68,31 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return
   if (url.pathname.startsWith('/api/')) return // 别缓存 GitHub API
   e.respondWith(
-    caches.match(e.request).then((hit) => {
-      const net = fetch(e.request)
-        .then((res) => {
-          if (res.ok && res.type === 'basic') caches.open(VERSION).then((c) => c.put(e.request, res.clone()))
-          return res
-        })
-        .catch(() => hit)
-      return hit || net
-    }),
+    (async () => {
+      // ignoreSearch 是关键：app 的 URL 常带查询参数（?auto=0、utm 之类），
+      // 严格匹配会让整页缓存失效——第一次写这个 SW 时就栽在这里（断网打不开）。
+      const hit = await caches.match(e.request, { ignoreSearch: true })
+      if (hit) {
+        // 命中就直接用；后台顺手刷新一次，下次更新能跟上
+        fetch(e.request)
+          .then((res) => {
+            if (res.ok && res.type === 'basic') caches.open(VERSION).then((c) => c.put(e.request, res.clone()))
+          })
+          .catch(() => {})
+        return hit
+      }
+      try {
+        const res = await fetch(e.request)
+        if (res.ok && res.type === 'basic') caches.open(VERSION).then((c) => c.put(e.request, res.clone()))
+        return res
+      } catch (err) {
+        // 断网 + 缓存没命中：导航请求回落到外壳，至少页面能打开
+        if (e.request.mode === 'navigate') {
+          const shell = await caches.match('./index.html', { ignoreSearch: true })
+          if (shell) return shell
+        }
+        throw err
+      }
+    })(),
   )
 })

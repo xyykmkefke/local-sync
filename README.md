@@ -93,16 +93,18 @@ Gist 的硬约束（内容 ≥ 约 1MB 会被截断）是这层的起因。默�
 
 ### 4.4 同步调试台（M3）
 
-`app/` 是一个可安装的 PWA：清单 CRUD、同步状态面板、后端切换（localStorage 当「云」/ 真 Gist）、日志。两个标签页各写几条就能看着它们收敛——一条走 BroadcastChannel（零往返），一条走完整同步引擎。
+`app/` 是一个可安装的 PWA：清单 CRUD、同步状态面板、后端切换（localStorage 当「云」/ 真 Gist）、日志。**断网也能打开并继续编辑**，回网自动补一次同步。两个标签页各写几条就能看着它们收敛——一条走 BroadcastChannel（零往返），一条走完整同步引擎。
 
 ```bash
-npm run app     # http://127.0.0.1:5173/app/index.html
-npm run shot:console   # Edge 双标签页自动操作 + 截图 + 断言
+npm run app             # http://127.0.0.1:5173/app/index.html
+npm run shot:console    # Edge 双标签页 + 断网重开 + 回网补同步，自动截图并断言
+npm run probe:sw        # 逐条验证 sw.js 的 SHELL 列表是否都取得到
 ```
 
-三个接入时最容易踩的点（都已固化成测试或写进文档）：
+四个接入时最容易踩的点（都已固化成测试或写进文档）：
 
-- **同一设备的多个标签页不能共用 peerId**：会话级用 `getOrCreatePeerId({ storage: sessionStorage, key: 'local-sync:tabPeerId' })`，否则广播快照必撞 `Every op id should be unique`。
+- **同一设备的多个标签页不能共用 peerId**：会话级用 `getOrCreatePeerId({ storage: sessionStorage, key: 'local-sync:tabPeerId' })`，否则广播快照必撞 `Every op id should be unique`。撞上之后的逃生口是「重置本地文档」按钮（清快照 + 换 peerId）。
+- **浏览器端要用 `loro-crdt/web` 构建，不能用 `browser` 构建**：`browser/` 用同步 XHR 加载 4.2MB wasm，Service Worker 拦不到同步请求，断网时页面能开、应用起不来。`web/` 用 `fetch` + `instantiateStreaming`，app 里 vendor 在 `app/vendor/loro-web/`。
 - **`LoroMap.get(key)` 返回的是值快照，不是可写的子 map**：`map.get(k).set(...)` 会报 `cur.set is not a function`，要改字段就整条 `map.set(k, {...})`。
 - **Gist 写路径必须能退避**：并发 PATCH 会 409（`GIST_CONFLICT`），短期高频写会撞 secondary 限流 403（`RATE_LIMITED`，`/rate_limit` 却显示配额充足）。`syncOnce` 只返回状态，重试策略在调用方（调试台里是指数退避）。
 

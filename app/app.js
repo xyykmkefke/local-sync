@@ -7,6 +7,7 @@ import { createTabLink } from '../src/tabs.js'
 import { getOrCreatePeerId } from '../src/deviceId.js'
 import { createGistBackend } from '../src/backends/gist.js'
 import { defineSyncStatus } from '../src/ui/sync-status.js'
+import { bytesToBase64, base64ToBytes } from '../src/base64.js'
 
 defineSyncStatus()
 
@@ -17,6 +18,30 @@ const peer = getOrCreatePeerId({ storage: sessionStorage, key: 'local-sync:tabPe
 const adapter = new BrowserLoroAdapter(peer.peerId)
 const localCloud = createLocalStorageBackend()
 const owner = '本机·' + peer.peerId.toString(36).slice(-6)
+
+// 本地快照必须自己存一份：刷新后文档是空的，而 peerId 又沿用同一个，
+// 这时先写新操作、再从远端拉同一 peer 的旧操作 → Loro 直接抛
+// "Every op id should be unique. ID 0@<peer> has been used"（实测踩过）。
+// 有了这份本地快照，刷新/断网重开都能先把文档恢复回来，再同步。
+const DOC_KEY = 'local-sync:doc'
+function persistDoc() {
+  try {
+    localStorage.setItem(DOC_KEY, bytesToBase64(adapter.snapshot()))
+  } catch {
+    /* 存不下就算了，不影响内存里的文档 */
+  }
+}
+function restoreDoc() {
+  const saved = localStorage.getItem(DOC_KEY)
+  if (!saved) return false
+  try {
+    adapter.apply(base64ToBytes(saved))
+    return true
+  } catch {
+    return false
+  }
+}
+restoreDoc()
 
 const link = createTabLink({
   channelName: 'local-sync-console',
@@ -43,6 +68,7 @@ function log(msg) {
 
 function commitAndShare(reason) {
   adapter.doc.commit()
+  persistDoc()
   link.broadcastSnapshot(adapter.snapshot())
   render()
   log(reason)
@@ -144,6 +170,8 @@ function queueSync() {
     pending = false
     const r = await syncWithRetry()
     log(`同步：${r.status}${r.changed ? '（有改动）' : ''}${r.reason ? ' / ' + r.reason : ''}${r.error ? ' / ' + (r.error.code ?? r.error.message) : ''}`)
+    if (r.error?.code === 'PEER_ID_CONFLICT') log('本地文档与远端用了同一个 peerId，点「重置本地文档」重建一个 peerId 再同步')
+    persistDoc()
     refreshPanel()
     render()
   }, 400)
@@ -154,6 +182,7 @@ link.onSnapshot(({ bytes, from }) => {
   if (mutating) return
   try {
     adapter.apply(bytes)
+    persistDoc()
     render()
     log(`收到标签页 ${from} 的改动`)
   } catch (e) {
@@ -209,6 +238,14 @@ $('clearBtn').onclick = async () => {
   log('已清空本地「云」（本地文档还在，下次同步会重新写上去）')
 }
 
+// 撞上 PEER_ID_CONFLICT 时的逃生口：丢掉本地快照 + 换一个新 peerId 重开
+$('resetDoc').onclick = () => {
+  localStorage.removeItem(DOC_KEY)
+  sessionStorage.removeItem('local-sync:tabPeerId')
+  log('已重置本地文档与 peerId，正在重开…')
+  location.reload()
+}
+
 render()
 renderWho()
 log(`本标签页 peerId=${peer.peerId}${peer.created ? '（新生成）' : '（沿用）'}`)
@@ -233,6 +270,24 @@ window.__app = {
   leader: () => link.isLeader(),
   ready: true,
 }
+
+// 断网/回网：断网时照常写本地（CRDT 不需要服务器），回网立刻补一次同步
+function wireNetwork() {
+  const online = navigator.onLine
+  document.body.classList.toggle('offline', !online)
+  const tag = $('net')
+  if (tag) tag.hidden = online
+  if (!online) log('网络断了：改动照常写在本地，回网再推')
+}
+window.addEventListener('offline', wireNetwork)
+window.addEventListener('online', () => {
+  document.body.classList.remove('offline')
+  const tag = $('net')
+  if (tag) tag.hidden = true
+  log('网络回来了，补一次同步')
+  queueSync()
+})
+wireNetwork()
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {})

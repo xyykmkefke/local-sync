@@ -35,6 +35,11 @@
   - 看图修 4 处；顺手修 2 个真 bug：`LoroMap.get()` 返回值快照不能 `.set()`（编辑会抛 `cur.set is not a function`）、Gist 并发写 409 / secondary 限流 403 需要退避（新增 `GIST_CONFLICT` / `RATE_LIMITED` 错误码 + 指数退避）。
   - 迁移指南 `docs/M3-迁移指南.md`；门禁 G5/G6 补测试（`test/compat.test.mjs`、`test/offline.test.mjs`）；测试累计 **63 项全过**。
   - 未完成：浏览器 + 真 Gist 的**并发双设备**跑绿（409/403 限流窗口未过，见 `docs/M3-调试台与迁移.md` §4/§7）。
+- **M3 收尾（真离线可用）：完成（2026-12-02）**
+  - 根因找到：`loro-crdt` 的 `browser/` 构建用**同步 XHR** 取 wasm，Service Worker 拦不到同步请求 → 断网时页面开、应用起不来（`pageerror` 报 XHR send 失败、`__app` undefined）。改用 `loro-crdt/web/`（fetch + `instantiateStreaming`）vendor 到 `app/vendor/loro-web/`。
+  - 本地快照持久化（`local-sync:doc`，base64）：刷新/断网重开先恢复再同步，顺手解决「刷新后文档变空 + 同 peerId 撞 op id」；新增「重置本地文档」逃生口。
+  - SW v4：`ignoreSearch`、逐条 `cache.add` + `allSettled`（`addAll` 一 404 全回滚）、wasm 不进预缓存改后台补。
+  - 验收：`npm run shot:console` 新增「断网仍能打开」「回网自动补同步（4 条都在、`synced`）」「队长唯一」三项断言，全绿、`errors: []`；新截图 `docs/img/console-offline.png`。
 
 ## 阻塞项 / 待决
 

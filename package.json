@@ -22,6 +22,8 @@
     "shot:status": "node tools/shot-status.mjs",
     "demo:status": "node tools/serve-demo.mjs",
     "app": "node tools/serve-demo.mjs /app/index.html",
+    "probe:offline": "node tools/probe-offline.mjs",
+    "probe:sw": "node tools/probe-sw-shell.mjs",
     "shot:console": "node tools/shot-console.mjs",
     "shot:console:gist": "node tools/shot-console-gist.mjs",
     "test": "node --test"
