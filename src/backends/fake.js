@@ -1,14 +1,17 @@
 // 内存后端替身：默认「后写覆盖、无 CAS」，与 Gist 的真实语义一致，用来验租约。
 import { contentSha } from '../lease.js'
 
-export function createFakeBackend({ latencyMs = 0, honorBaseSha = false } = {}) {
+export function createFakeBackend({ latencyMs = 0, honorBaseSha = false, atomicMultiWrite = false } = {}) {
   const files = new Map() // name → { content, sha }
   const wait = () => (latencyMs ? new Promise((r) => setTimeout(r, latencyMs)) : Promise.resolve())
   const writes = []
+  const writeManyCalls = []
 
   return {
     kind: 'fake',
+    atomicMultiWrite,
     writes,
+    writeManyCalls,
     async read(name) {
       await wait()
       const f = files.get(name)
@@ -29,6 +32,7 @@ export function createFakeBackend({ latencyMs = 0, honorBaseSha = false } = {}) 
     },
     async writeMany(entries) {
       await wait()
+      writeManyCalls.push(entries.map((e) => e.name))
       if (honorBaseSha) {
         for (const e of entries) {
           const cur = files.get(e.name)

@@ -23,10 +23,11 @@
   - 面板（第 3 项）：`src/ui/sync-status.js`（Web Component，Shadow DOM，零依赖）+ `src/ui/syncStatusView.js`（纯函数视图模型）；`status` 新增 `localChanges/remoteChanges/merges/holder/last`。
   - 验收：6 个真实情景截图（`docs/img/`，含分片、忙、peerId 撞车），溢出与控制台报错为 0；看图修掉头部重复、忙态不点名、提示条配色三处。
   - 测试：当时 **40 项全过**（现为 51，见下）。细节见 `docs/M2-分片与状态面板.md`。
-- **M1/M2 收尾：完成（2026-12-01）**
+- **M2 收尾：完成（2026-12-01）**
   - 租约续期接入 `syncOnce`：默认 TTL/3 心跳续租，提交前 `quiet()` 暂停（避开同一文件 baseSha 冲突），心跳察觉被顶掉即抛 `LEASE_LOST` 不写。
   - peerId 持久化：`src/deviceId.js` `getOrCreatePeerId()`（localStorage、脏值重生成、storage 不可用降级并标 `persisted:false`）。
-  - 测试：**51 项全过**（新增续租 5 项、设备 id 6 项）。
+  - 原子性探针 + 合并写：`tools/gist-atomic-probe.mjs` 实测「一次 PATCH 写多文件只产生 1 个 revision」「4 类校验失败零副作用」→ `createGistBackend` 声明 `atomicMultiWrite: true`，`snapshotStore` 把分片 + manifest + 租约合并成一次写，分片同步 **7 → 6 次请求**；不支持该能力的后端仍走两段式。
+  - 测试：**53 项全过**（新增续租 5、设备 id 6、合并写 2）。
 
 ## 阻塞项 / 待决
 

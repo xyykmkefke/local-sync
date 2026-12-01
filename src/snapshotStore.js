@@ -87,8 +87,6 @@ export function createSnapshotStore({ backend, chunkChars = 300_000 } = {}) {
         content: b64.slice(i, i + chunkChars),
       })
     }
-    // 分片文件名带 sha 前缀，天然不与上一版冲突，无需 baseSha
-    await backend.writeMany(chunks.map((c) => ({ name: c.name, content: c.content, baseSha: null })))
 
     const manifest = {
       version: 1,
@@ -98,8 +96,24 @@ export function createSnapshotStore({ backend, chunkChars = 300_000 } = {}) {
       chunks: chunks.map((c) => ({ name: c.name, chars: c.content.length })),
       createdAt: Date.now(),
     }
-    // 提交点：manifest 最后写，写完才算这一版生效
     const manifestBaseSha = prevMode === 'chunked' ? rev : null
+
+    // 后端若声明「一次多文件写入是原子的」（Gist 实测一次 PATCH 只产生 1 个 revision），
+    // 就把分片、manifest、租约合并成一次写：少一次往返，也不可能出现「分片写完但 manifest 没写」。
+    if (backend.atomicMultiWrite) {
+      const batch = chunks.map((c) => ({ name: c.name, content: c.content, baseSha: null }))
+      batch.push({ name: MANIFEST_FILE, content: JSON.stringify(manifest), baseSha: manifestBaseSha })
+      if (leaseEntry) batch.push(leaseEntry)
+      const res = await backend.writeMany(batch)
+      leaseEntry?.markHeld?.()
+      await cleanup(chunks.map((c) => c.name), { dropSingle: true })
+      return { mode: 'chunked', sha: wholeSha, rev: res[MANIFEST_FILE]?.sha ?? null, names: chunks.map((c) => c.name), manifest, singleWrite: true }
+    }
+
+    // 分片文件名带 sha 前缀，天然不与上一版冲突，无需 baseSha
+    await backend.writeMany(chunks.map((c) => ({ name: c.name, content: c.content, baseSha: null })))
+
+    // 提交点：manifest 最后写，写完才算这一版生效（非原子后端靠这个顺序保证）
     const entries = [{ name: MANIFEST_FILE, content: JSON.stringify(manifest), baseSha: manifestBaseSha }]
     if (leaseEntry) entries.push(leaseEntry)
     const res = await backend.writeMany(entries)
