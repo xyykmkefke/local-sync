@@ -73,7 +73,8 @@ function commitAndShare(reason) {
   link.broadcastSnapshot(adapter.snapshot())
   render()
   log(reason)
-  if (link.isLeader()) queueSync()
+  // ?auto=0 时连「写完就推」也关掉：验收脚本要自己决定什么时候写远端（否则配额会被悄悄烧掉）
+  if (autoSync && link.isLeader()) queueSync()
 }
 
 function render() {
@@ -89,7 +90,12 @@ function render() {
     const li = document.createElement('li')
     const txt = document.createElement('span')
     txt.className = 'txt'
-    txt.textContent = it.text ?? '(空)'
+    // 长文本（比如 90 万字符的记录）不能整段塞进 DOM：会把一行顶出横向滚动、拖慢渲染。
+    // 列表里只显示开头，全文放 title，点「改」时 prompt 里仍是完整内容。
+    const full = String(it.text ?? '')
+    const shown = full.length > 120 ? full.slice(0, 120) + `…（共 ${full.length} 字符）` : full
+    txt.textContent = shown || '(空)'
+    if (full.length > 120) txt.title = full
     const meta = document.createElement('span')
     meta.className = 'meta'
     meta.textContent = it.at ? new Date(it.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''
@@ -120,12 +126,19 @@ function renderWho() {
   $('role').textContent = `${peers.length} 个标签页`
 }
 
+// 分片阈值可以从 URL 调：?chunk=20000 强制走进分片模式（验收脚本用它造真正的多分片场景）。
+// 默认 50,000 是为了让演示里随便写几万字就能看到分片，而不是等快照长到 300k。
+const CHUNK_CHARS = (() => {
+  const n = Number(new URLSearchParams(location.search).get('chunk'))
+  return Number.isFinite(n) && n > 1000 ? n : 50_000
+})()
+
 function buildSync(backend) {
   if (sync) sync.stop()
-  sync = createSync({ adapter, backend, owner, confirmMs: 200, chunkChars: 50_000 })
+  sync = createSync({ adapter, backend, owner, confirmMs: 200, chunkChars: CHUNK_CHARS })
   panel.bind(sync, { intervalMs: 600 })
   $('backendName').textContent = backend.kind === 'gist' ? `Gist ${backend.gistId.slice(0, 8)}…` : '本地存储'
-  log(`后端切到 ${backend.kind}`)
+  log(`后端切到 ${backend.kind}（分片阈值 ${CHUNK_CHARS.toLocaleString()} 字符）`)
   return sync
 }
 
@@ -150,12 +163,27 @@ const syncLoop = createRetryLoop({
   },
   sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
   tries: 6,
-  onRetry: ({ result, waitMs }) =>
-    log(`先让一让（${result.status === 'busy' ? '租约在 ' + (result.holder?.owner ?? result.holder) + ' 手上' : result.error?.code}），${Math.round(waitMs / 1000)}s 后重试`),
+  onRetry: ({ result, waitMs }) => {
+    // 把「退避了几次」写进 status：面板要能回答「我是该再点一次，还是等它自己好」
+    retry.view.count++
+    retry.view.code = result.status === 'busy' ? 'BUSY' : (result.error?.code ?? 'UNKNOWN')
+    retry.view.waitMs += waitMs
+    log(`先让一让（${result.status === 'busy' ? '租约在 ' + (result.holder?.owner ?? result.holder) + ' 手上' : result.error?.code}），${Math.round(waitMs / 1000)}s 后重试`)
+  },
 })
 
+// 一轮同步开始清零；面板读的是 retry.view（同步结束时把最终值留在 status 上，方便回看）
+const retry = { view: { count: 0, code: null, waitMs: 0 } }
+
 async function syncWithRetry() {
-  return syncLoop()
+  retry.view = { count: 0, code: null, waitMs: 0 }
+  const r = await syncLoop()
+  if (sync) {
+    sync.status.retries = retry.view.count
+    sync.status.retryCode = retry.view.code
+    sync.status.retryWaitMs = retry.view.waitMs
+  }
+  return r
 }
 
 function queueSync() {
@@ -226,7 +254,9 @@ $('saveGist').onclick = () => {
   localStorage.setItem('local-sync:gist', JSON.stringify({ token, gistId }))
   const backend = createGistBackend({ gistId, token })
   buildSync(backend)
-  queueSync()
+  // ?auto=0 时连接完不立刻写：验收脚本要先看清旧的远端状态，再决定点哪一步。
+  // 真用户没人会带这个参数，所以默认行为不变。
+  if (autoSync) queueSync()
 }
 
 $('clearBtn').onclick = async () => {
@@ -270,6 +300,20 @@ window.__app = {
     return r
   },
   status: () => ({ ...sync.status, lastError: sync.status.lastError ? { code: sync.status.lastError.code } : null }),
+  // 后端请求计数（gist 后端有 stats）：验「浏览器到底是走 raw 还是读了截断内容」
+  stats: () => (sync.backend?.stats ? { ...sync.backend.stats } : null),
+  // 只读远端（不拿租约、不写）：验 raw/分片读取用，避免验收时往别人的 gist 写租约
+  readRemote: async () => {
+    const r = await sync.store.read()
+    if (!r) return null
+    adapter.apply(r.bytes)
+    persistDoc()
+    log(`只读拉取：${r.mode}，${r.bytes.length} 字节（未写远端）`)
+    refreshPanel()
+    render()
+    return { mode: r.mode, bytes: r.bytes.length, sha: r.sha, items: adapter.items().map((i) => i.text) }
+  },
+  chunkChars: CHUNK_CHARS,
   leader: () => link.isLeader(),
   ready: true,
 }
