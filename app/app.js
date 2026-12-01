@@ -265,7 +265,14 @@ window.__app = {
     return r
   },
   peers: () => link.peers(),
-  rawSync: () => sync.syncOnce(), // 不重试，自动化测试用来数尝试次数
+  rawSync: async () => {
+    const r = await sync.syncOnce() // 不重试，自动化测试用来数尝试次数
+    log(`同步：${r.status}${r.changed ? '（有改动）' : ''}${r.reason ? ' / ' + r.reason : ''}${r.error ? ' / ' + (r.error.code ?? r.error.message) : ''}`)
+    persistDoc()
+    refreshPanel()
+    render()
+    return r
+  },
   status: () => ({ ...sync.status, lastError: sync.status.lastError ? { code: sync.status.lastError.code } : null }),
   leader: () => link.isLeader(),
   ready: true,
