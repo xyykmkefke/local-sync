@@ -59,7 +59,10 @@ try {
   await p1.waitForTimeout(600)
 
   report.steps.push({ step: '两标签页 peerId 不同（必须）', tab1: await p1.evaluate(() => window.__app.peerId), tab2: await p2.evaluate(() => window.__app.peerId), differ: (await p1.evaluate(() => window.__app.peerId)) !== (await p2.evaluate(() => window.__app.peerId)) })
-  report.steps.push({ step: '谁是队长', tab1: await p1.evaluate(() => window.__app.leader()), tab2: await p2.evaluate(() => window.__app.leader()) })
+  await p1.waitForFunction(() => window.__app.peers().length >= 2, null, { timeout: 5000 })
+  await p2.waitForFunction(() => window.__app.peers().length >= 2, null, { timeout: 5000 })
+  const leaders = { tab1: await p1.evaluate(() => window.__app.leader()), tab2: await p2.evaluate(() => window.__app.leader()) }
+  report.steps.push({ step: '谁是队长（必须唯一）', ...leaders, exactlyOne: leaders.tab1 !== leaders.tab2 })
 
   await p1.evaluate(() => { window.__app.add('tab1 的第一条'); window.__app.add('tab1 的第二条') })
   await p2.waitForFunction(() => window.__app.items().length >= 2, null, { timeout: 5000 })
@@ -86,7 +89,7 @@ try {
     step: 'PWA 资源可获取',
     manifest: await p1.evaluate(() => fetch('./manifest.webmanifest').then((r) => r.status)),
     icon: await p1.evaluate(() => fetch('./icons/icon-512.png').then((r) => r.status)),
-    wasm: await p1.evaluate(() => fetch('./vendor/loro/loro_wasm_bg.wasm').then((r) => r.status)),
+    wasm: await p1.evaluate(() => fetch('./vendor/loro-web/loro_wasm_bg.wasm').then((r) => r.status)),
     sw: await p1.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => (r ? r.active?.state ?? r.installing?.state ?? 'registered' : 'none'))),
   })
   await p1.setViewportSize({ width: 430, height: 900 })
@@ -105,6 +108,35 @@ try {
   report.steps.push({ step: '刷新后从云端恢复', beforeSync, afterSync, recovered: afterSync.length === 3 })
 
   await p1.screenshot({ path: path.join(OUT, 'console-after-reload.png'), fullPage: false })
+
+  // 断网：靠 SW 打开页面，本地后端照常可写；回网后自动补一次同步
+  await ctx.setOffline(true)
+  await p1.reload({ waitUntil: 'load' })
+  const offlineLoaded = await p1
+    .waitForFunction(() => window.__app?.ready === true, null, { timeout: 15000 })
+    .then(() => true)
+    .catch(() => false)
+  await p1.evaluate(() => window.__app.add('断网时写下的一条'))
+  const offlineSync = await p1.evaluate(() => window.__app.rawSync())
+  report.steps.push({
+    step: '断网仍能打开（SW 缓存生效）',
+    pageLoadedOffline: offlineLoaded,
+    netTagVisible: await p1.evaluate(() => !document.getElementById('net').hidden),
+    localItems: await p1.evaluate(() => window.__app.items()),
+    localBackendSync: { status: offlineSync.status, code: offlineSync.error?.code ?? null },
+  })
+  await p1.screenshot({ path: path.join(OUT, 'console-offline.png'), fullPage: false })
+
+  await ctx.setOffline(false)
+  await p1.waitForTimeout(1500) // 等 online 事件触发的补同步
+  const afterOnline = await p1.evaluate(() => window.__app.items())
+  report.steps.push({
+    step: '回网自动补同步',
+    netTagHidden: await p1.evaluate(() => document.getElementById('net').hidden),
+    lastResult: await p1.evaluate(() => window.__app.status().last?.result ?? null),
+    itemsAfter: afterOnline,
+    keptOfflineItem: afterOnline.includes('断网时写下的一条'),
+  })
   const status = await p1.evaluate(() => window.__app.status())
   report.steps.push({ step: '面板状态', status })
 } finally {

@@ -1,6 +1,12 @@
-// 浏览器侧适配器：与 src/doc/loro.js 同一份语义，但吃 app/vendor 里的浏览器构建
-// （src 那份 import 'loro-crdt' 会解析到 nodejs 构建，在浏览器里跑不起来）。
-import { LoroDoc } from './vendor/loro/index.js'
+// 浏览器侧适配器：与 src/doc/loro.js 同一份语义，但吃 app/vendor/loro-web 里的 web 构建。
+//
+// 为什么不用 browser 构建：它用**同步 XHR** 加载 wasm。同步请求 Service Worker 拦不住，
+// 于是断网时页面能打开、wasm 却取不回来，整个应用起不来（实测踩过）。
+// loro-crdt/web 是 fetch + instantiateStreaming，能被 SW 缓存命中，离线才真正可用。
+import init, { LoroDoc } from './vendor/loro-web/index.js'
+
+// 模块顶层就 init：import 这份文件的地方（app.js）自动等到 wasm 就绪
+await init()
 
 const U32 = 2 ** 32
 
