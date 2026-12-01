@@ -6,7 +6,7 @@
 
 ## 2. 状态
 
-**进行中 · M0 可行性验证**（2026-12-01 起）。状态与阻塞项见 `STATUS.md`，M0 实测数据见 `docs/M0-验证结果.md`。
+**进行中 · M0 已验证完成，M1 核心已落地**（2026-12-01）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`。
 
 ## 3. 依赖与运行环境
 
@@ -27,8 +27,25 @@ npm run probe:loro
 # 浏览器半边：wasm 加载 / IndexedDB 持久化 / 双标签页 BroadcastChannel
 npm run probe:browser
 
+# M1：双设备交替同步演示（不需要网络）
+npm run demo
+
+# M1：真实 Gist 冒烟（需要 token 与 gist id）
+#   PowerShell: $env:GITHUB_TOKEN = (gh auth token); $env:GIST_ID = '<id>'; npm run smoke:gist
+npm run smoke:gist
+
 npm test
 ```
+
+## 4.1 接入示例（三行）
+
+```js
+const backend = createGistBackend({ gistId, token })          // 或 createFileBackend({ dir })
+const sync = createSync({ adapter: createLoroAdapter(1), backend, owner: 'device-a' })
+await sync.syncOnce()                                          // 或 sync.start({ intervalMs: 60000 })
+```
+
+语义：**拿租约 → 拉远端并合并 → 写回合并结果 → 读回逐字节校验 → 释放租约**。拿不到租约时完全不写（本地改动留在本地），写后校验不符即抛 `READBACK_MISMATCH` 而不是静默成功。协议与已知残留窗口见 `docs/M1-租约协议.md`。
 
 Gist 后端探针（会创建一个 secret gist，用完可删）：
 
