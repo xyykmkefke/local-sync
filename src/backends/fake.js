@@ -6,6 +6,19 @@ export function createFakeBackend({ latencyMs = 0, honorBaseSha = false, atomicM
   const wait = () => (latencyMs ? new Promise((r) => setTimeout(r, latencyMs)) : Promise.resolve())
   const writes = []
   const writeManyCalls = []
+  // 预埋的失败：用来确定性地复现「Gist 409 / 403」，不依赖真网络限流窗口
+  let plannedFailures = []
+
+  function takeFailure() {
+    const next = plannedFailures[0]
+    if (!next) return null
+    if (next.times > 1) next.times--
+    else plannedFailures.shift()
+    const e = new Error(next.message ?? next.code)
+    e.code = next.code
+    if (next.retryAfterMs) e.retryAfterMs = next.retryAfterMs
+    return e
+  }
 
   return {
     kind: 'fake',
@@ -32,6 +45,8 @@ export function createFakeBackend({ latencyMs = 0, honorBaseSha = false, atomicM
     },
     async writeMany(entries) {
       await wait()
+      const planned = takeFailure()
+      if (planned) throw planned
       writeManyCalls.push(entries.map((e) => e.name))
       if (honorBaseSha) {
         for (const e of entries) {
@@ -54,6 +69,11 @@ export function createFakeBackend({ latencyMs = 0, honorBaseSha = false, atomicM
     },
     beginPass() {},
     endPass() {},
+
+    /** 让接下来的 writeMany 调用失败 times 次（模拟 409 / 403 / 网络错误） */
+    failNextWrites({ code, times = 1, retryAfterMs, message } = {}) {
+      plannedFailures.push({ code, times, retryAfterMs, message })
+    },
 
     async list() {
       await wait()

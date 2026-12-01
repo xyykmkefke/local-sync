@@ -43,6 +43,11 @@
   - 真 Gist 双设备终于跑绿（限流窗口过去后）：A 同步 499 字节 → B 首次拉取拿到两条（含 emoji）→ B 加一条推上去 → A 回来看到三条，gist 上 `README.md`/`lease.json`/`sync.loro.b64`、11 个 revision、0 报错；截图 `console-gist-{a,b,a-after}.png` 入库。
   - 看图抓到「断言对、界面错」：测试钩子 `rawSync()` 直接调 `syncOnce()` 绕过了 `render()`，清单显示 2 条而断言返回 3 条；钩子改为与真实点按钮同路径（持久化 + 刷面板 + 重渲染）。
   - token 输入框改 `type=password`（截图/旁人不再看到明文），SW 升 v5。
+- **M3 收尾二（把并发错误变成确定性测试）：完成（2026-12-02）**
+  - 重试策略从 `app.js` 抽成 `src/retry.js`（`shouldRetry` / `nextDelayMs` / `createRetryLoop`），app 改为调它，行为不变。
+  - `createFakeBackend` 加 `failNextWrites({ code, times, retryAfterMs })`：不用真网络就能复现 409（并发写冲突）与 403（secondary 限流 + Retry-After）。
+  - 新增 `test/retry.test.mjs` **9 项**：可重试集合、退避曲线与封顶、听 `Retry-After`、两次 409 后成功、打满次数不假成功、422 不重试、等别人释放租约、端到端 409 后不丢本地改动且租约已释放、端到端 403 按 12s 等。全量 **72 项全过**。
+  - 门禁对照 G9 补上这套测试；SW 升 v6（`.retry.js` 进 SHELL）。
 
 ## 阻塞项 / 待决
 

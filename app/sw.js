@@ -2,7 +2,7 @@
 // 注意 vendor 里必须是 loro-crdt 的 web 构建（fetch 加载 wasm），不是 browser 构建：
 // browser 构建用同步 XHR 取 wasm，Service Worker 拦不到同步请求，断网时页面能开、应用起不来。
 // 4.2 MB 的 wasm 不进预缓存，靠 install 容忍失败 + activate 后台补 + fetch 钩子动态缓存。
-const VERSION = 'ls-console-v5'
+const VERSION = 'ls-console-v6'
 const SHELL = [
   './',
   './index.html',
@@ -21,6 +21,7 @@ const SHELL = [
   // 装到一半断网就整份缓存失败（实测踩过：cache 里 0 条、controller 永远 false）。
   // 改成装完之后在后台慢慢补（见 activate），wasm 首次加载也会被 fetch 钩子缓存。
   '../src/createSync.js',
+  '../src/retry.js',
   '../src/lease.js',
   '../src/snapshotStore.js',
   '../src/fingerprint.js',

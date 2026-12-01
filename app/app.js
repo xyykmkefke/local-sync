@@ -3,6 +3,7 @@
 import { BrowserLoroAdapter } from './loroAdapter.js'
 import { createLocalStorageBackend } from './localBackend.js'
 import { createSync } from '../src/createSync.js'
+import { createRetryLoop } from '../src/retry.js'
 import { createTabLink } from '../src/tabs.js'
 import { getOrCreatePeerId } from '../src/deviceId.js'
 import { createGistBackend } from '../src/backends/gist.js'
@@ -136,30 +137,25 @@ let pending = false
 // 别人正握着租约时不要立刻放弃：真实用法里对方几秒内就会释放。
 // （实测：另一台设备同步的瞬间撞上，busy 会一直占到对方 TTL 结束）
 // 同样要退避的还有 GitHub 的并发限流（403 Rate limited）与 gist 并发写冲突（409）。
-const RETRYABLE = new Set(['RATE_LIMITED', 'GIST_CONFLICT', 'LEASE_LOST'])
 
-async function syncWithRetry({ tries = 6, waitMs = 1500 } = {}) {
-  for (let i = 0; i < tries; i++) {
-    let r
+// 重试策略在 src/retry.js 里（有单测），这里只负责把结果接进界面。
+// 为什么必须退避：GitHub 的 secondary 限流按「内容创建频率」算，1.5s 一次猛试只会把窗口越撑越长。
+const syncLoop = createRetryLoop({
+  run: async () => {
     try {
-      r = await sync.syncOnce()
+      return await sync.syncOnce()
     } catch (e) {
-      r = { status: 'error', error: e }
+      return { status: 'error', error: e }
     }
-    const code = r.error?.code
-    const retry = (r.status === 'busy' && r.reason === 'held-by-other') || (r.status === 'error' && RETRYABLE.has(code))
-    if (retry && i < tries - 1) {
-      // 退避而不是死磕：GitHub 的 secondary 限流是按「内容创建频率」算的，
-      // 1.5s 一次重试只会把窗口越撑越长，所以用指数退避（服务端给了 Retry-After 就听它的）。
-      const base = code === 'RATE_LIMITED' ? 5000 : waitMs
-      const wait = r.error?.retryAfterMs || Math.min(base * 2 ** i, 60_000)
-      log(`先让一让（${r.status === 'busy' ? '租约在 ' + (r.holder?.owner ?? r.holder) + ' 手上' : code}），${Math.round(wait / 1000)}s 后重试`)
-      await new Promise((res) => setTimeout(res, wait))
-      continue
-    }
-    return r
-  }
-  return { status: 'busy', reason: 'held-by-other' }
+  },
+  sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+  tries: 6,
+  onRetry: ({ result, waitMs }) =>
+    log(`先让一让（${result.status === 'busy' ? '租约在 ' + (result.holder?.owner ?? result.holder) + ' 手上' : result.error?.code}），${Math.round(waitMs / 1000)}s 后重试`),
+})
+
+async function syncWithRetry() {
+  return syncLoop()
 }
 
 function queueSync() {
