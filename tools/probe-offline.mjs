@@ -61,7 +61,24 @@ await page.reload({ waitUntil: 'load' }).catch((e) => console.log('reload err', 
 await page.waitForTimeout(1500)
 console.log('title offline:', await page.title())
 console.log('has __app:', await page.evaluate(() => !!window.__app))
+// 光「页面起来了」不够：wasm 真的能算才算离线可用。这里真写一条再读回来。
+const canEdit = await page
+  .evaluate(async () => {
+    if (!window.__app) return { ok: false, reason: 'no __app' }
+    window.__app.add('离线探针写的一条')
+    await new Promise((r) => setTimeout(r, 300))
+    return { ok: true, items: window.__app.items() }
+  })
+  .catch((e) => ({ ok: false, reason: String(e).slice(0, 200) }))
+console.log('离线可写（wasm 真跑起来）:', JSON.stringify(canEdit))
 console.log('body text head:', (await page.evaluate(() => document.body?.innerText?.slice(0, 80) ?? '(no body)')).replace(/\n/g, ' / '))
+// ERR_ABORTED 说明：Chromium 从 Service Worker 缓存里给 wasm 走 instantiateStreaming 时，
+// 流读完后会留下一条 ERR_ABORTED 记录。应用其实已经实例化成功（上面 canEdit 就是证据），
+// 所以这里只把它标出来，不当失败。
+const benign = (f) => /loro_wasm_bg\.wasm :: net::ERR_ABORTED$/.test(f)
+const hard = failed.filter((f) => !benign(f))
 console.log('failed requests:', failed.slice(0, 12))
+if (failed.length && hard.length === 0 && canEdit.ok) console.log('判定: 只有 wasm 的 ERR_ABORTED（已知无害，wasm 已实例化）')
+else if (hard.length) console.log('判定: 有真实失败 ->', hard)
 await browser.close()
 server.close()
