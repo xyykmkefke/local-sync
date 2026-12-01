@@ -15,6 +15,8 @@
     "probe:yjs": "node tools/probe-yjs.mjs",
     "probe:loro": "node tools/probe-loro.mjs",
     "probe:browser": "node tools/probe-browser.mjs",
+    "demo": "node tools/m1-demo.mjs",
+    "smoke:gist": "node tools/gist-smoke.mjs",
     "test": "node --test"
   },
   "dependencies": {

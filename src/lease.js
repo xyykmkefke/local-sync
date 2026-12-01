@@ -1,0 +1,123 @@
+// 单写者租约：用一个 lease.json 决定「此刻谁能写快照」。
+// 前提：后端提供 baseSha 声明与写入后读回（G9），因为 Gist 没有 CAS。
+import { sha256Hex } from './fingerprint.js'
+
+export const LEASE_FILE = 'lease.json'
+export const SNAPSHOT_FILE = 'sync.loro.b64'
+
+const enc = (s) => new TextEncoder().encode(s)
+const sleepDefault = (ms) => new Promise((r) => setTimeout(r, ms))
+
+function parseLease(content) {
+  if (!content) return null
+  try {
+    const v = JSON.parse(content)
+    return v && typeof v.owner === 'string' ? v : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * @param {object} opts
+ * @param {{read:Function, write:Function}} opts.backend 后端（必须实现 read/write/contentSha）
+ * @param {string} opts.owner 设备标识（同一设备多标签页应共用同一个）
+ * @param {number} [opts.ttlMs] 租约有效期
+ * @param {Function} [opts.sleep] 注入 sleep 便于测试
+ * @param {number} [opts.confirmMs] 写入后等待再读回确认的时间，用来暴露并发抢占
+ */
+export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefault, confirmMs = 250, now = Date.now }) {
+  let held = null // { owner, nonce, expiresAt, snapshotSha }
+
+  async function read() {
+    const cur = await backend.read(LEASE_FILE)
+    return { lease: parseLease(cur?.content), sha: cur?.sha ?? null }
+  }
+
+  /** 尝试拿租约：返回 {ok, lease} 或 {ok:false, holder, expiresAt} */
+  async function acquire() {
+    const { lease: cur, sha } = await read()
+    if (cur && cur.expiresAt > now() && cur.owner !== owner) {
+      return { ok: false, reason: 'held-by-other', holder: cur.owner, expiresAt: cur.expiresAt }
+    }
+    const nonce = Math.random().toString(36).slice(2, 10)
+    const next = {
+      owner,
+      nonce,
+      expiresAt: now() + ttlMs,
+      snapshotSha: cur?.snapshotSha ?? null,
+      acquiredAt: now(),
+    }
+    await backend.write(LEASE_FILE, JSON.stringify(next), { baseSha: sha })
+    // 关键：写后等一小会儿再读回。并发抢占时后写者会覆盖，读回能发现自己已被顶掉。
+    await sleep(confirmMs)
+    const { lease: seen } = await read()
+    if (!seen || seen.owner !== owner || seen.nonce !== nonce) {
+      return { ok: false, reason: 'lost-confirm', holder: seen?.owner ?? null }
+    }
+    held = seen
+    return { ok: true, lease: seen }
+  }
+
+  /** 续租：只允许自己续，且不允许缩短 */
+  async function renew(extra = 0) {
+    if (!held) return { ok: false, reason: 'not-holding' }
+    const { lease: cur, sha } = await read()
+    if (cur && cur.owner !== owner) {
+      held = null
+      return { ok: false, reason: 'stolen', holder: cur.owner }
+    }
+    const next = { ...cur, ...held, expiresAt: now() + ttlMs + extra }
+    await backend.write(LEASE_FILE, JSON.stringify(next), { baseSha: sha })
+    await sleep(confirmMs)
+    const { lease: seen } = await read()
+    if (!seen || seen.nonce !== held.nonce) {
+      held = null
+      return { ok: false, reason: 'lost-confirm', holder: seen?.owner ?? null }
+    }
+    held = seen
+    return { ok: true, lease: seen }
+  }
+
+  /** 记下本次写入的快照 sha，供下一个持租者做 baseSha 校验 */
+  async function publishSnapshotSha(snapshotSha) {
+    if (!held) return { ok: false, reason: 'not-holding' }
+    const { lease: cur, sha } = await read()
+    if (cur && cur.nonce !== held.nonce) {
+      held = null
+      return { ok: false, reason: 'lost-lease' }
+    }
+    const next = { ...held, snapshotSha }
+    await backend.write(LEASE_FILE, JSON.stringify(next), { baseSha: sha })
+    held = next
+    return { ok: true, lease: next }
+  }
+
+  /** 主动释放：owner 置空，留空文件比删文件更安全（少一次写失败面） */
+  async function release() {
+    if (!held) return { ok: true, released: false }
+    const { lease: cur, sha } = await read()
+    if (cur && cur.nonce !== held.nonce) {
+      held = null
+      return { ok: false, reason: 'lost-lease' }
+    }
+    const next = { owner: '', nonce: '', expiresAt: 0, snapshotSha: cur?.snapshotSha ?? null, releasedAt: now() }
+    await backend.write(LEASE_FILE, JSON.stringify(next), { baseSha: sha })
+    held = null
+    return { ok: true, released: true }
+  }
+
+  return {
+    acquire,
+    renew,
+    release,
+    publishSnapshotSha,
+    read,
+    get held() { return held },
+  }
+}
+
+/** 内容指纹（后端用它当版本号） */
+export async function contentSha(content) {
+  return sha256Hex(enc(content))
+}
