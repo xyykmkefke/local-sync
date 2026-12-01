@@ -40,6 +40,9 @@
   - 本地快照持久化（`local-sync:doc`，base64）：刷新/断网重开先恢复再同步，顺手解决「刷新后文档变空 + 同 peerId 撞 op id」；新增「重置本地文档」逃生口。
   - SW v4：`ignoreSearch`、逐条 `cache.add` + `allSettled`（`addAll` 一 404 全回滚）、wasm 不进预缓存改后台补。
   - 验收：`npm run shot:console` 新增「断网仍能打开」「回网自动补同步（4 条都在、`synced`）」「队长唯一」三项断言，全绿、`errors: []`；新截图 `docs/img/console-offline.png`。
+  - 真 Gist 双设备终于跑绿（限流窗口过去后）：A 同步 499 字节 → B 首次拉取拿到两条（含 emoji）→ B 加一条推上去 → A 回来看到三条，gist 上 `README.md`/`lease.json`/`sync.loro.b64`、11 个 revision、0 报错；截图 `console-gist-{a,b,a-after}.png` 入库。
+  - 看图抓到「断言对、界面错」：测试钩子 `rawSync()` 直接调 `syncOnce()` 绕过了 `render()`，清单显示 2 条而断言返回 3 条；钩子改为与真实点按钮同路径（持久化 + 刷面板 + 重渲染）。
+  - token 输入框改 `type=password`（截图/旁人不再看到明文），SW 升 v5。
 
 ## 阻塞项 / 待决
 
