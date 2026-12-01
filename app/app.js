@@ -228,6 +228,7 @@ window.__app = {
     return r
   },
   peers: () => link.peers(),
+  rawSync: () => sync.syncOnce(), // 不重试，自动化测试用来数尝试次数
   status: () => ({ ...sync.status, lastError: sync.status.lastError ? { code: sync.status.lastError.code } : null }),
   leader: () => link.isLeader(),
   ready: true,

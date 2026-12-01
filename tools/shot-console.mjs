@@ -81,6 +81,20 @@ try {
   await p1.screenshot({ path: path.join(OUT, 'console-tab1.png'), fullPage: false })
   await p2.screenshot({ path: path.join(OUT, 'console-tab2.png'), fullPage: false })
 
+  // PWA 外壳：manifest / 图标 / wasm / SW 都要真能取到
+  report.steps.push({
+    step: 'PWA 资源可获取',
+    manifest: await p1.evaluate(() => fetch('./manifest.webmanifest').then((r) => r.status)),
+    icon: await p1.evaluate(() => fetch('./icons/icon-512.png').then((r) => r.status)),
+    wasm: await p1.evaluate(() => fetch('./vendor/loro/loro_wasm_bg.wasm').then((r) => r.status)),
+    sw: await p1.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => (r ? r.active?.state ?? r.installing?.state ?? 'registered' : 'none'))),
+  })
+  await p1.setViewportSize({ width: 430, height: 900 })
+  await p1.waitForTimeout(200)
+  report.steps.push({ step: '窄屏横向溢出', overflowX: await p1.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) })
+  await p1.screenshot({ path: path.join(OUT, 'console-mobile.png'), fullPage: false })
+  await p1.setViewportSize({ width: 1180, height: 860 })
+
   // 刷新 tab1：文档是内存里的，靠同步从「云」拉回来
   await p1.reload({ waitUntil: 'load' })
   await p1.waitForFunction(() => window.__app?.ready === true, null, { timeout: 20000 })
