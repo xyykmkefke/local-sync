@@ -2,7 +2,7 @@
 // 注意 vendor 里必须是 loro-crdt 的 web 构建（fetch 加载 wasm），不是 browser 构建：
 // browser 构建用同步 XHR 取 wasm，Service Worker 拦不到同步请求，断网时页面能开、应用起不来。
 // 4.2 MB 的 wasm 不进预缓存，靠 install 容忍失败 + activate 后台补 + fetch 钩子动态缓存。
-const VERSION = 'ls-console-v6'
+const VERSION = 'ls-console-v7'
 const SHELL = [
   './',
   './index.html',
@@ -74,12 +74,12 @@ self.addEventListener('fetch', (e) => {
       // 严格匹配会让整页缓存失效——第一次写这个 SW 时就栽在这里（断网打不开）。
       const hit = await caches.match(e.request, { ignoreSearch: true })
       if (hit) {
-        // 命中就直接用；后台顺手刷新一次，下次更新能跟上
-        fetch(e.request)
-          .then((res) => {
-            if (res.ok && res.type === 'basic') caches.open(VERSION).then((c) => c.put(e.request, res.clone()))
-          })
-          .catch(() => {})
+        // 命中就直接用，**不做后台回填**。
+        // 曾经这里是「stale-while-revalidate」：命中后再 fetch 一次刷新缓存。
+        // 实测两个代价：① 断网时每个缓存文件都发起一次注定失败的请求，
+        // 重载页面会看到一串 ERR_ABORTED（应用其实没坏，但日志很脏）；
+        // ② 4.2 MB 的 wasm 每次打开页面都重新下一遍，缓存等于白做。
+        // 更新机制改成「改逻辑就换 VERSION」，activate 时整份换新，更可控。
         return hit
       }
       try {

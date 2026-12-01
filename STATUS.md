@@ -48,6 +48,10 @@
   - `createFakeBackend` 加 `failNextWrites({ code, times, retryAfterMs })`：不用真网络就能复现 409（并发写冲突）与 403（secondary 限流 + Retry-After）。
   - 新增 `test/retry.test.mjs` **9 项**：可重试集合、退避曲线与封顶、听 `Retry-After`、两次 409 后成功、打满次数不假成功、422 不重试、等别人释放租约、端到端 409 后不丢本地改动且租约已释放、端到端 403 按 12s 等。全量 **72 项全过**。
   - 门禁对照 G9 补上这套测试；SW 升 v6（`.retry.js` 进 SHELL）。
+- **M3 收尾三（PWA 缓存收敛）：完成（2026-12-02）**
+  - 去掉 stale-while-revalidate：断网重载不再留一串 `ERR_ABORTED`、4.2MB wasm 也不再每次打开都重下；更新机制改为「改逻辑换 `VERSION`，`activate` 整份换新」，SW v7。
+  - 离线探针改成「真写一条再读回」验证可用（`离线可写（wasm 真跑起来）: {"ok":true,"items":[...]}`），并把 wasm 的 `ERR_ABORTED` 标为已知无害。
+  - `npm run probe:sw`（SHELL 30 条逐条可达）、`npm run probe:offline`、`npm run shot:console` 三项全绿。
 
 ## 阻塞项 / 待决
 
