@@ -1,0 +1,63 @@
+// 视图模型：状态 → 面板字段。纯函数，不依赖 DOM。
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { deriveView } from '../src/ui/syncStatusView.js'
+
+const now = 1_700_000_000_000
+
+test('UI：从未同步过 → 中性态，不假装成功', () => {
+  const v = deriveView({ owner: '设备 A', phase: 'idle', lastSyncAt: null }, { now })
+  assert.equal(v.tone, 'idle')
+  assert.equal(v.label, '还没同步过')
+  assert.equal(v.hint, null)
+})
+
+test('UI：同步成功 → 已同步，四项计数与存储方式都在', () => {
+  const v = deriveView(
+    { owner: '设备 A', phase: 'idle', mode: 'chunked', bytes: 1331, lastSyncAt: now - 2000, localChanges: 3, remoteChanges: 2, merges: 1, conflicts: 0, snapshotSha: 'abcdef1234567890' },
+    { now },
+  )
+  assert.equal(v.tone, 'ok')
+  assert.equal(v.label, '已同步')
+  assert.deepEqual(v.items.map((i) => i.value), [3, 2, 1, 0])
+  const mode = v.meta.find((m) => m.key === 'mode')
+  assert.equal(mode.value, '分片 + manifest')
+  assert.equal(v.meta.find((m) => m.key === 'sha').value, 'abcdef1234')
+  assert.equal(v.meta.some((m) => m.key === 'owner'), false, '设备名只在头部出现一次')
+})
+
+test('UI：别人持租约 → 等一等，并点名是谁', () => {
+  const v = deriveView({ owner: '设备 A', phase: 'busy', holder: { owner: '设备 B' }, busySkips: 2 }, { now })
+  assert.equal(v.tone, 'wait')
+  assert.equal(v.label, '别的设备在写')
+  assert.match(v.hint, /设备 B/)
+})
+
+test('UI：错误 → 前缀错误码，长消息截断', () => {
+  const long = 'x'.repeat(200)
+  const v = deriveView({ phase: 'error', lastError: { code: 'PEER_ID_CONFLICT', message: long } }, { now })
+  assert.equal(v.tone, 'bad')
+  assert.match(v.hint, /^PEER_ID_CONFLICT：/)
+  assert.ok(v.hint.length < 110, `hint 太长：${v.hint.length}`)
+  assert.ok(v.hint.endsWith('…'))
+})
+
+test('UI：空闲但长时间没同步 → 提示轮询可能停了', () => {
+  const v = deriveView({ phase: 'idle', lastSyncAt: now - 300_000 }, { now })
+  assert.equal(v.tone, 'wait')
+  assert.match(v.hint, /5 分钟前没同步过/)
+})
+
+test('UI：有冲突时冲突格变色', () => {
+  const v = deriveView({ phase: 'idle', lastSyncAt: now, conflicts: 2 }, { now })
+  assert.equal(v.items.find((i) => i.key === 'conflict').tone, 'bad')
+})
+
+test('UI：字节数按量级格式化', () => {
+  const f = (n) => deriveView({ bytes: n }, { now }).meta.find((m) => m.key === 'bytes').value
+  assert.equal(f(0), '—')
+  assert.equal(f(512), '512 B')
+  assert.equal(f(1331), '1.3 KB')
+  assert.equal(f(1_500_000), '1.43 MB')
+})

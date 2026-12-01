@@ -37,31 +37,63 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
     return res.json()
   }
 
-  /** 拉一次 gist，填满 cache；fresh 强制绕过缓存（租约确认必须用） */
+  /** 拉一次 gist 的元数据填满 cache；fresh 强制绕过缓存（租约确认必须用） */
   async function load({ fresh = false } = {}) {
     if (cache && !fresh) return cache
     const g = await request(`/gists/${gistId}`)
     cachedRevision = g.history?.[0]?.version ?? null
     cache = new Map()
     for (const [name, f] of Object.entries(g.files || {})) {
-      let content = f.content ?? ''
       if (f.truncated) {
-        // G8：content 超过约 0.9MB 会被截断，必须走 raw_url 拿全量
-        const raw = await fetchImpl(f.raw_url)
-        stats.raw++
-        if (!raw.ok) throw new Error(`raw 读取失败 ${raw.status}`)
-        content = await raw.text()
+        // G8：content ≥ 约 1MB 会被截断，必须走 raw_url 拿全量。
+        // 这里只登记「需要补全」，不立刻下载：否则一个超大文件会让 list()/remove() 也卡死（真踩过）。
+        cache.set(name, { content: null, sha: null, pendingRaw: f.raw_url, revision: cachedRevision, size: f.size ?? null, truncated: true })
+        continue
       }
-      cache.set(name, { content, sha: await contentSha(content), revision: cachedRevision, size: f.size ?? null })
+      const content = f.content ?? ''
+      cache.set(name, { content, sha: await contentSha(content), revision: cachedRevision, size: f.size ?? null, truncated: false })
     }
     return cache
+  }
+
+  /** 把 pendingRaw 的条目补成真实内容（只在下游真的要内容时才付这个代价） */
+  async function hydrate(name, hit) {
+    if (!hit?.pendingRaw) return hit
+    hit.content = await readRaw(hit.pendingRaw, name)
+    hit.sha = await contentSha(hit.content)
+    hit.pendingRaw = null
+    return hit
+  }
+
+  async function readRaw(url, name) {
+    let last = null
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        stats.raw++
+        const res = await fetchImpl(url, { signal: AbortSignal.timeout(60_000) })
+        if (res.ok) return await res.text()
+        last = new Error(`raw ${res.status}`)
+      } catch (e) {
+        last = e
+      }
+    }
+    const err = new Error(`raw 读取失败（${name}，重试 2 次）：${last?.message ?? last}`)
+    err.code = 'RAW_FETCH_FAILED'
+    err.file = name
+    throw err
   }
 
   function memoFromGist(g) {
     const next = new Map()
     for (const [name, f] of Object.entries(g.files || {})) {
-      const content = f.content ?? ''
-      next.set(name, { content, sha: null, revision: g.history?.[0]?.version ?? null, size: f.size ?? null })
+      next.set(name, {
+        content: f.content ?? '',
+        sha: null,
+        revision: g.history?.[0]?.version ?? null,
+        size: f.size ?? null,
+        truncated: !!f.truncated,
+        rawUrl: f.raw_url ?? null,
+      })
     }
     return next
   }
@@ -70,8 +102,9 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
     const files = await load({ fresh })
     const hit = files.get(name)
     if (!hit) return null
-    const sha = hit.sha ?? (hit.sha = await contentSha(hit.content))
-    return { content: hit.content, sha, revision: hit.revision, size: hit.size }
+    await hydrate(name, hit)
+    if (!hit.sha) hit.sha = await contentSha(hit.content)
+    return { content: hit.content, sha: hit.sha, revision: hit.revision, size: hit.size }
   }
 
   /** 多文件一次写入：baseSha 全部校验通过才发 PATCH，写后用响应回显逐字节校验 */
@@ -81,6 +114,7 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
     const files = await load()
     for (const e of entries) {
       const cur = files.get(e.name)
+      if (cur && !cur.sha && e.baseSha) await hydrate(e.name, cur) // 只有要比对指纹时才下载大文件
       if ((cur?.sha ?? null) !== (e.baseSha ?? null)) {
         const err = new Error(`base version mismatch: ${e.name}`)
         err.code = 'VERSION_CONFLICT'
@@ -105,20 +139,29 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
         throw err
       }
     }
-    // 用回显刷新缓存（后续读不再发请求）
+    // 用回显刷新缓存（后续读不再发请求）；回显被截断的条目只登记 raw 地址，不缓存残缺内容
     for (const [name, v] of echoed) {
+      if (v.truncated) {
+        const t = { content: null, sha: null, pendingRaw: v.rawUrl, revision: v.revision, size: v.size, truncated: true }
+        if (cache) cache.set(name, t)
+        else echoed.set(name, t)
+        continue
+      }
       v.sha = await contentSha(v.content)
       const old = cache?.get(name)
       if (old) {
         old.content = v.content
         old.sha = v.sha
         old.revision = v.revision
+        old.pendingRaw = null
       } else if (cache) {
         cache.set(name, v)
       }
     }
     cachedRevision = g.history?.[0]?.version ?? cachedRevision
-    return Object.fromEntries(entries.map((e) => [e.name, { sha: echoed.get(e.name).sha, revision: echoed.get(e.name).revision }]))
+    return Object.fromEntries(
+      entries.map((e) => [e.name, { sha: echoed.get(e.name)?.sha ?? null, revision: echoed.get(e.name)?.revision ?? null }]),
+    )
   }
 
   return {
@@ -134,6 +177,37 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
     },
     /** 强制刷新一次（供外部诊断用） */
     refresh() { return load({ fresh: true }) },
+
+    /** 当前 gist 里的文件名列表（清理旧分片用） */
+    async list() {
+      const files = await load()
+      return [...files.keys()]
+    },
+
+    /** 删除文件：PATCH 里把内容置 null 即可 */
+    async remove(names) {
+      if (!names?.length) return
+      // 不存在的文件名会让 PATCH 整体 422，所以先按当前文件清单筛一遍
+      const files = await load()
+      const targets = names.filter((n) => files.has(n))
+      if (!targets.length) return
+      const body = { files: Object.fromEntries(targets.map((n) => [n, null])) }
+      stats.requests++
+      stats.patches++
+      const res = await fetchImpl(apiBase + `/gists/${gistId}`, {
+        method: 'PATCH',
+        headers: {
+          accept: 'application/vnd.github+json',
+          authorization: `Bearer ${token}`,
+          'x-github-api-version': '2022-11-28',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) throw new Error(`gist 删除失败 ${res.status}`)
+      await res.json().catch(() => null)
+      for (const n of targets) cache?.delete(n)
+    },
 
     async history(limit = 5) {
       const g = await request(`/gists/${gistId}`)

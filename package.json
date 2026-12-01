@@ -17,6 +17,9 @@
     "probe:browser": "node tools/probe-browser.mjs",
     "demo": "node tools/m1-demo.mjs",
     "smoke:gist": "node tools/gist-smoke.mjs",
+    "smoke:chunk": "node tools/gist-chunk-smoke.mjs",
+    "shot:status": "node tools/shot-status.mjs",
+    "demo:status": "node tools/serve-demo.mjs",
     "test": "node --test"
   },
   "dependencies": {

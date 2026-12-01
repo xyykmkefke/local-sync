@@ -51,6 +51,15 @@ export function createFakeBackend({ latencyMs = 0, honorBaseSha = false } = {}) 
     beginPass() {},
     endPass() {},
 
+    async list() {
+      await wait()
+      return [...files.keys()]
+    },
+    async remove(names) {
+      await wait()
+      for (const n of names) files.delete(n)
+    },
+
     snapshot() {
       return Object.fromEntries(files)
     },
