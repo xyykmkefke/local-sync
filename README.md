@@ -119,12 +119,28 @@ npm run shot:console    # Edge 双标签页 + 断网重开 + 回网补同步，�
 npm run probe:sw        # 逐条验证 sw.js 的 SHELL 列表是否都取得到
 ```
 
+调试台支持两个 URL 参数：`?auto=0` 关掉自动同步（验收脚本用，避免悄悄烧掉 gist 配额）、`?chunk=20000` 调分片阈值（用来强制走进分片模式）。日志里会打印当前阈值，面板上有「分片 + manifest」标记。
+
 四个接入时最容易踩的点（都已固化成测试或写进文档）：
 
 - **同一设备的多个标签页不能共用 peerId**：会话级用 `getOrCreatePeerId({ storage: sessionStorage, key: 'local-sync:tabPeerId' })`，否则广播快照必撞 `Every op id should be unique`。撞上之后的逃生口是「重置本地文档」按钮（清快照 + 换 peerId）。
 - **浏览器端要用 `loro-crdt/web` 构建，不能用 `browser` 构建**：`browser/` 用同步 XHR 加载 4.2MB wasm，Service Worker 拦不到同步请求，断网时页面能开、应用起不来。`web/` 用 `fetch` + `instantiateStreaming`，app 里 vendor 在 `app/vendor/loro-web/`。
 - **`LoroMap.get(key)` 返回的是值快照，不是可写的子 map**：`map.get(k).set(...)` 会报 `cur.set is not a function`，要改字段就整条 `map.set(k, {...})`。
-- **Gist 写路径必须能退避**：并发 PATCH 会 409（`GIST_CONFLICT`），短期高频写会撞 secondary 限流 403（`RATE_LIMITED`，`/rate_limit` 却显示配额充足）。`syncOnce` 只返回状态，重试策略在调用方（调试台里是指数退避）。
+- **Gist 写路径必须能退避**：并发 PATCH 会 409（`GIST_CONFLICT`），短期高频写会撞 secondary 限流 403（`RATE_LIMITED`，`/rate_limit` 却显示配额充足）。`syncOnce` 只返回状态，重试策略在调用方（调试台里是指数退避，次数会显示在面板「退避」一栏）。
+- **能分片就别赌 raw**：浏览器读 `raw_url` 本身没 CORS 问题（响应头是 `ACAO:*`），但大响应在某些网络路径上会被 HTTP/2 卡住（本机实测 2.4MB 默认超时、`--disable-http2` 下 1.09s 读完）。默认 `chunkChars=300_000` 把每个远端文件压在 Gist 截断线以下，比依赖 raw 更稳。
+
+### 4.5 想省掉 4MB wasm？换 Yjs 适配器
+
+Loro 的浏览器构建是 4.2MB wasm，换来的是更小的快照。如果目标是很轻的 PWA、且能接受更大的快照，可以直接换 Yjs（纯 JS，无 wasm）：
+
+```js
+import { createYjsAdapter } from './src/doc/yjs.js'
+const adapter = createYjsAdapter(peerId)   // 同一套 apply/snapshot/version/deltaSince/state/size
+```
+
+同步层一行都不用改：`createSync` 只认这 6 个方法。两种实现跑同一套契约测试（`test/adapter-contract.test.mjs`，9 项）。实测 500 条记录的快照：**Loro 14,337 B / Yjs 23,786 B（Yjs 是 1.66 倍）**——用体积换「不需要 wasm」。
+
+注意两边都有「同一 peerId 不能在两处产生新操作」的硬约束，迁移时不要把设备 id 复制到第二个地方。
 
 Gist 后端探针（会创建一个 secret gist，用完可删）：
 

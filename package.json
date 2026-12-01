@@ -26,6 +26,10 @@
     "probe:sw": "node tools/probe-sw-shell.mjs",
     "shot:console": "node tools/shot-console.mjs",
     "shot:console:gist": "node tools/shot-console-gist.mjs",
+    "shot:console:big": "node tools/shot-console-big.mjs",
+    "shot:console:chunk": "node tools/shot-console-chunk.mjs",
+    "probe:raw": "node tools/probe-raw-bisect.mjs",
+    "count:migration": "node tools/count-migration.mjs",
     "test": "node --test"
   },
   "dependencies": {

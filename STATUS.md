@@ -52,12 +52,19 @@
   - 去掉 stale-while-revalidate：断网重载不再留一串 `ERR_ABORTED`、4.2MB wasm 也不再每次打开都重下；更新机制改为「改逻辑换 `VERSION`，`activate` 整份换新」，SW v7。
   - 离线探针改成「真写一条再读回」验证可用（`离线可写（wasm 真跑起来）: {"ok":true,"items":[...]}`），并把 wasm 的 `ERR_ABORTED` 标为已知无害。
   - `npm run probe:sw`（SHELL 30 条逐条可达）、`npm run probe:offline`、`npm run shot:console` 三项全绿。
+- **M3 收尾四（长方案一轮：G8 / 分片 / 可观测性 / Yjs / 迁移数字）：完成（2026-12-02）**
+  - **G8 浏览器侧**：fixture 造 2.4MB 被截断的快照（第一版用重复字符压缩到 8.4KB 没到截断线，换随机字符才对），浏览器只读验通——`rawCalls: 1`、900,012 字符尾标记对得上。途中查出真原因不是 CORS（`ACAO:*`），是本机到该 CDN 的 **HTTP/2 大响应会挂**（`curl` 0.98s vs Edge 默认超时，`--disable-http2` 下 1.09s）。结论落成「能分片就别赌 raw」。
+  - **浏览器分片**：`?chunk=20000` → 9 个 part + manifest、4 revision，设备 A `chunked`、设备 B 独立上下文读回 60,013 字符（尾标记校验），0 报错；截图 `console-gist-chunked.png`。超长文本列表截断显示，不再撑破布局。
+  - **可观测性**：面板新增「退避」一栏；限流失败提示变成「已退避 3 次、共等 14 秒」；无错误但让过也照实说。视图模型单测 7 → 10 项。
+  - **Yjs 轻量路径**：`src/doc/yjs.js` + `test/adapter-contract.test.mjs`（Loro/Yjs 各 4 项 + 体积对比 1 项）；500 条快照 **Loro 14,337 B vs Yjs 23,786 B**（1.66×）。
+  - **迁移数字**：`demo/migration-samples/` 两份同功能实现，`tools/count-migration.mjs` 可复算：**63 行 → 21 行（少 42 行，−67%）**，并写明「省的是应用侧、库本身 1421 行」与「旧写法会丢数据」两个边界。
+  - 测试 **72 → 84 项全过**；新增 4 个验收脚本（`shot-console-big` / `shot-console-chunk` / `probe-raw-bisect` / `probe-raw-proxy`）。
 
 ## 阻塞项 / 待决
 
 1. **双写丢库（已由租约兜住，残余窗口已知）**：Gist 写侧无 CAS（实测 `If-Match` 返回 400）。单写者租约 + 写后读回把「双方都以为持有」的窗口压到极小，但**仍客观存在**（`test/lease.test.mjs` 有专门用例断言该窗口）。要不要换「按 sha 分文件写」或加服务端校验，需产品决策。
-2. **wasm 4 MB 是必须接受的成本**：若目标含轻量 PWA，需要在 M1 给出 Yjs 轻量路径（无 wasm）作为可选。
-3. **≥1MB 分片：已解决（M2）**。快照超过 `chunkChars` 自动切片 + manifest 提交点，默认 300k 字符把每个远端文件压在截断线下；截断线以上的历史文件走 `raw_url`，失败时报 `RAW_FETCH_FAILED`。剩下的是 raw 本身的网络可靠性（1.4MB 实测被对端掐断），不是协议问题。
+2. **wasm 4 MB 已给出替代路径（2026-12-02）**：`src/doc/yjs.js` 与 Loro 跑同一套契约测试，500 条快照 14,337 B vs 23,786 B。是否需要在应用层也做「按体积自动选适配器」仍未定，目前只是库层可选。
+3. **≥1MB 分片：已解决（M2）**。快照超过 `chunkChars` 自动切片 + manifest 提交点，默认 300k 字符把每个远端文件压在截断线下；截断线以上的历史文件走 `raw_url`，失败时报 `RAW_FETCH_FAILED`。剩下的是 raw 本身的网络可靠性（1.4MB 实测被对端掐断），不是协议问题。**2026-12-02 补充**：浏览器侧 raw 的障碍查清是 HTTP/2 大响应在本机会挂，不是 CORS；策略定成「默认分片、raw 只当历史兜底」。
 4. **范围守线**：只做 Git/Gist/文件后端；WS 传输层已被 Loro Protocol / y-websocket 覆盖，超出即拒。
 
 ## 范围变更记录
