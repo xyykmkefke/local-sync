@@ -2,7 +2,7 @@
 // 注意 vendor 里必须是 loro-crdt 的 web 构建（fetch 加载 wasm），不是 browser 构建：
 // browser 构建用同步 XHR 取 wasm，Service Worker 拦不到同步请求，断网时页面能开、应用起不来。
 // 4.2 MB 的 wasm 不进预缓存，靠 install 容忍失败 + activate 后台补 + fetch 钩子动态缓存。
-const VERSION = 'ls-console-v4'
+const VERSION = 'ls-console-v5'
 const SHELL = [
   './',
   './index.html',
