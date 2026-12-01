@@ -6,7 +6,7 @@
 
 ## 2. 状态
 
-**进行中 · M0/M1/M2/M3 已落地**（2026-12-01）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
+**进行中 · M0/M1/M2/M3 已落地**（2026-12-01，2026-12-02 收尾）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
 
 ## 3. 依赖与运行环境
 
@@ -65,6 +65,24 @@ await sync.syncOnce()                                                      // �
 ⚠️ **`devicePeerId` 必须按设备唯一并持久化**：用 `getOrCreatePeerId()`（`src/deviceId.js`，落 `localStorage`，脏值/越界值自动重生成，storage 不可用时降级为不持久化并标 `persisted:false`）。Loro 的硬约束是「同一 peerId 不能在两处产生新操作」：写死 `peerId=1` 的 PWA，一旦某个设备离线先改再导入远端快照，就会抛 `Every op id should be unique. ID 0@1 has been used`；每次启动随机则会历史分叉。这条已固化为测试（`test/peerId.test.mjs`、`test/deviceId.test.mjs`）。
 
 协议与已知残留窗口见 `docs/M1-租约协议.md`。
+
+### 4.1a 失败要重试，但别乱重试
+
+`syncOnce()` 只返回结果（`synced` / `busy` / `error`），**不替你重试**——重试节奏应该由调用方按自己的体验决定。策略放在 `src/retry.js`，是纯函数，可以直接用：
+
+```js
+import { createRetryLoop } from './src/retry.js'
+
+const loop = createRetryLoop({
+  run: () => sync.syncOnce(),
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  tries: 6,                       // 409 用 1.5s→3s→6s…，403 用 5s→10s…，都封顶 60s
+  onRetry: ({ result, waitMs }) => console.log('退避', waitMs),
+})
+await loop()
+```
+
+只有 `RATE_LIMITED`（403 secondary 限流）、`GIST_CONFLICT`（409 并发写）、`LEASE_LOST`、`busy·held-by-other` 会重试；422、读回不符、peerId 冲突一次就返回，重试只会白烧配额。这条已固化为 `test/retry.test.mjs`（9 项，含用 fake 后端预埋 409/403 的端到端用例）。
 
 ### 4.2 大快照自动分片
 
