@@ -1,0 +1,106 @@
+[
+  {
+    "k": "wasm 加载",
+    "v": {
+      "ms": 6,
+      "wasmBytes": 4202950,
+      "wasmFetches": 1,
+      "ramBytes": 248
+    }
+  },
+  {
+    "k": "IndexedDB 500 条",
+    "v": {
+      "ok": true,
+      "bytes": 14513,
+      "ms": 5,
+      "count": 500,
+      "byteEqual": true
+    }
+  },
+  {
+    "k": "IndexedDB 2000 条",
+    "v": {
+      "ok": true,
+      "bytes": 60201,
+      "ms": 3,
+      "count": 2000,
+      "byteEqual": true
+    }
+  },
+  {
+    "k": "tab1 开通道",
+    "v": {
+      "name": "local-sync-probe-1796136052092"
+    }
+  },
+  {
+    "k": "tab2 开通道",
+    "v": {
+      "name": "local-sync-probe-1796136052092"
+    }
+  },
+  {
+    "k": "tab1 写 a",
+    "v": {
+      "key": "a",
+      "sentBytes": 98,
+      "count": 1
+    }
+  },
+  {
+    "k": "tab2 收到后条目数",
+    "v": 1
+  },
+  {
+    "k": "tab2 keys",
+    "v": [
+      "a"
+    ]
+  },
+  {
+    "k": "tab2 写 b",
+    "v": {
+      "key": "b",
+      "sentBytes": 185,
+      "count": 2
+    }
+  },
+  {
+    "k": "tab1 keys",
+    "v": [
+      "a",
+      "b"
+    ]
+  },
+  {
+    "k": "双向收敛一致",
+    "v": true
+  },
+  {
+    "k": "断网后 tab1 本地写入",
+    "v": {
+      "key": "offline-1",
+      "sentBytes": 225,
+      "count": 3
+    }
+  },
+  {
+    "k": "断网后 tab1 条目数",
+    "v": 3
+  },
+  {
+    "k": "页面错误数",
+    "v": 1
+  },
+  {
+    "k": "页面错误样例",
+    "v": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ]
+  },
+  {
+    "k": "tab1 事件明细条数",
+    "v": 7
+  }
+]
