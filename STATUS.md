@@ -6,16 +6,18 @@
 
 ## 阶段
 
-- M0 可行性验证（进行中）
-  - 服务端半边：✅ 完成（Yjs/Loro 增量、幂等、体积、回滚；Gist 读写/竞态/截断/限流/延迟）
-  - 浏览器半边：进行中（wasm 加载与体积、IndexedDB 持久化、双标签页 BroadcastChannel）
-- M1 最小内核：未开始
+- **M0 可行性验证：✅ 完成（2026-12-01）**
+  - 服务端半边：Yjs/Loro 增量、幂等、体积、回滚；Gist 读写/竞态/截断/限流/延迟。
+  - 浏览器半边：wasm 4.0 MB 本地加载 6 ms、IndexedDB 500/2000 条 3–5 ms 可完整重建、双标签页 BroadcastChannel 双向收敛（不经过服务器）、断网可写。
+  - 结论：无止损触发；数据见 `docs/M0-验证结果.md`。
+- M1 最小内核：未开始（下一步）
 
 ## 阻塞项 / 待决
 
-1. **双写丢库**：Gist 写侧无 CAS（实测 `If-Match` 返回 400），双设备同时写会静默丢一整库。M1 前必须定下补偿方案（单写者租约 lock 文件 或 按 sha 分文件写）。
-2. **≥1MB 分片**：API content 截断至 921,600 字符，SHA256 校验只能走 `raw_url`。分片方案不能推到 M4。
-3. **范围守线**：只做 Git/Gist/文件后端；WS 传输层已被 Loro Protocol / y-websocket 覆盖，超出即拒。
+1. **双写丢库**：Gist 写侧无 CAS（实测 `If-Match` 返回 400），双设备同时写会静默丢一整库。M1 前必须定下补偿方案（单写者租约 lock 文件 或 按 sha 分文件写）。`src/backends/memory.js` 已落地「base sha 不符即 VERSION_CONFLICT」的起点。
+2. **wasm 4 MB 是必须接受的成本**：若目标含轻量 PWA，需要在 M1 给出 Yjs 轻量路径（无 wasm）作为可选。
+3. **≥1MB 分片**：API content 截断至 921,600 字符，SHA256 校验只能走 `raw_url`。分片方案不能推到 M4。
+4. **范围守线**：只做 Git/Gist/文件后端；WS 传输层已被 Loro Protocol / y-websocket 覆盖，超出即拒。
 
 ## 范围变更记录
 
