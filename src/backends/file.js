@@ -48,6 +48,18 @@ export function createFileBackend({ dir } = {}) {
       return out
     },
 
+    async list() {
+      try {
+        return await fs.readdir(dir)
+      } catch (e) {
+        if (e.code === 'ENOENT') return []
+        throw e
+      }
+    },
+    async remove(names) {
+      for (const n of names) await fs.rm(file(n), { force: true })
+    },
+
     beginPass() {},
     endPass() {},
 

@@ -94,7 +94,24 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
   }
 
   /**
-   * 把快照与租约合并成一次多文件写入（M2 省请求的关键一步）：
+   * 组装「提交租约」的条目但不立刻写：交给 snapshotStore 与快照合并进同一次 PATCH。
+   * 返回的 entry 直接丢给 backend.writeMany 或 store.write(bytes, { leaseEntry })。
+   */
+  async function prepareCommit(snapshotSha) {
+    if (!held) return { ok: false, reason: 'not-holding' }
+    const { lease: cur, sha } = await read()
+    if (cur && cur.nonce !== held.nonce) {
+      held = null
+      return { ok: false, reason: 'lost-lease' }
+    }
+    const next = { ...held, snapshotSha }
+    const entry = { name: LEASE_FILE, content: JSON.stringify(next), baseSha: sha ?? null }
+    entry.markHeld = () => { held = next }
+    return { ok: true, entry, lease: next }
+  }
+
+  /**
+   * 把快照与租约合并成一次多文件写入（单文件快照路径用）：
    * 同一次 PATCH 里既写快照、又把新的 snapshotSha 记进租约，少一次往返。
    */
   async function commitWithSnapshot(snapshotContent, snapshotBaseSha) {
@@ -133,6 +150,7 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
     renew,
     release,
     publishSnapshotSha,
+    prepareCommit,
     commitWithSnapshot,
     read,
     get held() { return held },

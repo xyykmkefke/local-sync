@@ -17,13 +17,19 @@
   - pass 缓存 + PATCH 回显校验 + 快照/租约合并单次多文件 PATCH。
   - 实测：有变更同步 **5 次请求**、无变更 **4 次**；真实 Gist 单次同步 **21s → 5.98s**（3.5 倍）。
   - 附带修掉一个真 bug：peerId 复用会触发 Loro `Every op id should be unique`（详见 `test/peerId.test.mjs` 与 README 接入示例的告警）。
-- 待收尾：租约续期接入、≥1MB 分片、同步状态可视化、peerId 持久化封装。详见 `docs/M1-租约协议.md` §6。
+- **M2 共享件：完成（2026-12-01）**
+  - 分片（第 2 项）：`src/snapshotStore.js` 单文件 / 分片自动切换，`sync.manifest.json` 作提交点，整档 SHA256 校验，旧分片与跨模式残留自动清理。
+  - 顺带修掉两个真问题：raw fallback 在大文件上会 socket 断/超时（现重试 2 次 + `RAW_FETCH_FAILED`）；旧实现一次性补齐所有截断文件，会把整口 gist 卡到 `list()`/`remove()` 都做不了（现改懒加载，`test/gist-raw.test.mjs` 锁死）。
+  - 面板（第 3 项）：`src/ui/sync-status.js`（Web Component，Shadow DOM，零依赖）+ `src/ui/syncStatusView.js`（纯函数视图模型）；`status` 新增 `localChanges/remoteChanges/merges/holder/last`。
+  - 验收：6 个真实情景截图（`docs/img/`，含分片、忙、peerId 撞车），溢出与控制台报错为 0；看图修掉头部重复、忙态不点名、提示条配色三处。
+  - 测试：**40 项全过**。细节见 `docs/M2-分片与状态面板.md`。
+- 待收尾：租约续期接入、peerId 持久化封装。详见 `docs/M1-租约协议.md` §6。
 
 ## 阻塞项 / 待决
 
 1. **双写丢库**：Gist 写侧无 CAS（实测 `If-Match` 返回 400），双设备同时写会静默丢一整库。M1 前必须定下补偿方案（单写者租约 lock 文件 或 按 sha 分文件写）。`src/backends/memory.js` 已落地「base sha 不符即 VERSION_CONFLICT」的起点。
 2. **wasm 4 MB 是必须接受的成本**：若目标含轻量 PWA，需要在 M1 给出 Yjs 轻量路径（无 wasm）作为可选。
-3. **≥1MB 分片**：API content 截断至 921,600 字符，SHA256 校验只能走 `raw_url`。分片方案不能推到 M4。
+3. **≥1MB 分片：已解决（M2）**。快照超过 `chunkChars` 自动切片 + manifest 提交点，默认 300k 字符把每个远端文件压在截断线下；截断线以上的历史文件走 `raw_url`，失败时报 `RAW_FETCH_FAILED`。剩下的是 raw 本身的网络可靠性（1.4MB 实测被对端掐断），不是协议问题。
 4. **范围守线**：只做 Git/Gist/文件后端；WS 传输层已被 Loro Protocol / y-websocket 覆盖，超出即拒。
 
 ## 范围变更记录

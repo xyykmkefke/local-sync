@@ -1,0 +1,79 @@
+// 纯函数视图模型：把 createSync 的 status 变成可渲染的字段。
+// 不碰 DOM，方便在 Node 里断言（UI 逻辑和样式分开，改样式不会动语义）。
+const PHASES = {
+  idle: { tone: 'ok', label: '已同步' },
+  acquiring: { tone: 'busy', label: '抢租约中' },
+  merging: { tone: 'busy', label: '合并中' },
+  uploading: { tone: 'busy', label: '上传中' },
+  busy: { tone: 'wait', label: '别的设备在写' },
+  error: { tone: 'bad', label: '同步失败' },
+}
+
+const fmtBytes = (n) => {
+  if (!n) return '—'
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / 1024 / 1024).toFixed(2)} MB`
+}
+
+const fmtAgo = (ts, now = Date.now()) => {
+  if (!ts) return '从未'
+  const s = Math.max(0, Math.round((now - ts) / 1000))
+  if (s < 5) return '刚刚'
+  if (s < 60) return `${s} 秒前`
+  if (s < 3600) return `${Math.round(s / 60)} 分钟前`
+  return `${Math.round(s / 3600)} 小时前`
+}
+
+export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } = {}) {
+  const phase = PHASES[status.phase] || { tone: 'idle', label: String(status.phase ?? '空闲') }
+  let tone = phase.tone
+  let label = phase.label
+  let hint = null
+
+  // 空闲但很久没同步成功 → 提示可能没在跑
+  if (status.phase === 'idle' && status.lastSyncAt && now - status.lastSyncAt > staleMs) {
+    tone = 'wait'
+    hint = `${fmtAgo(status.lastSyncAt, now)}没同步过，轮询可能停了`
+  }
+  if (status.phase === 'idle' && !status.lastSyncAt) {
+    tone = 'idle'
+    label = '还没同步过'
+  }
+  if (status.phase === 'busy' && status.holder?.owner) {
+    hint = `${status.holder.owner} 正持有租约，本次跳过（不写、不丢数据）`
+  }
+
+  const err = status.lastError
+  if (err) {
+    tone = 'bad'
+    hint = err.code ? `${err.code}：${trim(err.message)}` : trim(String(err.message ?? err))
+  }
+
+  const requests = status.requests ?? 0
+  const items = [
+    { key: 'local', label: '本地改动', value: status.localChanges ?? 0, tone: 'local' },
+    { key: 'remote', label: '远端改动', value: status.remoteChanges ?? 0, tone: 'remote' },
+    { key: 'merged', label: '已合并', value: status.merges ?? 0, tone: 'merged' },
+    { key: 'conflict', label: '冲突', value: status.conflicts ?? 0, tone: status.conflicts ? 'bad' : 'none' },
+  ]
+
+  return {
+    tone,
+    label,
+    hint,
+    items,
+    meta: [
+      { key: 'mode', label: '存储', value: status.mode === 'chunked' ? '分片 + manifest' : status.mode === 'single' ? '单文件' : '—' },
+      { key: 'bytes', label: '快照', value: fmtBytes(status.bytes) },
+      { key: 'requests', label: '请求数', value: requests ? String(requests) : '—' },
+      { key: 'last', label: '上次同步', value: fmtAgo(status.lastSyncAt, now) },
+      { key: 'sha', label: '指纹', value: status.snapshotSha ? status.snapshotSha.slice(0, 10) : '—' },
+    ],
+  }
+}
+
+const trim = (s, n = 90) => {
+  const one = String(s).replace(/\s+/g, ' ').trim()
+  return one.length > n ? one.slice(0, n - 1) + '…' : one
+}

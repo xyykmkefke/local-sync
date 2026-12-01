@@ -6,7 +6,7 @@
 
 ## 2. 状态
 
-**进行中 · M0 已验证完成，M1 核心已落地**（2026-12-01）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`。
+**进行中 · M0/M1/M2 已落地**（2026-12-01）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`。
 
 ## 3. 依赖与运行环境
 
@@ -34,6 +34,12 @@ npm run demo
 #   PowerShell: $env:GITHUB_TOKEN = (gh auth token); $env:GIST_ID = '<id>'; npm run smoke:gist
 npm run smoke:gist
 
+# M2：真实 Gist 分片冒烟（强制多分片 + 1MB 单文件验 raw 兜底，会清理探针 gist）
+npm run smoke:chunk
+
+# M2：状态面板截图（Edge 无头，产物在 docs/img/）
+npm run shot:status
+
 npm test
 ```
 
@@ -50,6 +56,29 @@ await sync.syncOnce()                                          // 或 sync.start
 ⚠️ **`devicePeerId` 必须按设备唯一并持久化**（`randomPeerId()` 生成后存 localStorage）。Loro 的硬约束是「同一 peerId 不能在两处产生新操作」：写死 `peerId=1` 的 PWA，一旦某个设备离线先改再导入远端快照，就会抛 `Every op id should be unique. ID 0@1 has been used`。这条已固化为测试（`test/peerId.test.mjs`）。
 
 协议与已知残留窗口见 `docs/M1-租约协议.md`。
+
+### 4.2 大快照自动分片
+
+快照 base64 超过 `chunkChars`（默认 300,000 字符）时自动切片，并写 `sync.manifest.json` 作为提交点；读取按 manifest 拼回并做整档 SHA256 校验。低于阈值仍走单文件 `sync.loro.b64`，历史数据可直接读。
+
+```js
+createSync({ adapter, backend, owner: 'device-a', chunkChars: 300_000 })
+```
+
+Gist 的硬约束（内容 ≥ 约 1MB 会被截断）是这层的起因。默认阈值把每个远端文件压在截断线之下；超过截断线的历史文件走 `raw_url` 兜底，失败时报 `RAW_FETCH_FAILED`。
+
+### 4.3 同步状态面板
+
+```html
+<sync-status heading="设备 A"></sync-status>
+<script type="module">
+  import { defineSyncStatus } from './src/ui/sync-status.js'
+  defineSyncStatus()
+  document.querySelector('sync-status').bind(sync)
+</script>
+```
+
+零框架 Web Component，只读 `sync.status`：显示已同步 / 合并中 / 别的设备在写 / 同步失败，本地改动、远端改动、已合并、冲突四格计数，以及存储方式、快照大小、请求数、上次同步时间。截图见 `docs/img/status-gallery.png`，细节见 `docs/M2-分片与状态面板.md`。
 
 Gist 后端探针（会创建一个 secret gist，用完可删）：
 

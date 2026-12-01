@@ -1,7 +1,8 @@
 // createSync：接入只需要三行的同步门面。
 // 语义：拿到租约 → 先合并远端 → 写回合并结果 → 读回校验 → 释放租约。
-import { createLease, LEASE_FILE, SNAPSHOT_FILE, contentSha } from './lease.js'
-import { bytesToBase64, base64ToBytes } from './base64.js'
+import { createLease, LEASE_FILE, contentSha } from './lease.js'
+import { createSnapshotStore } from './snapshotStore.js'
+import { sha256Hex } from './fingerprint.js'
 
 const sleepDefault = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -12,6 +13,7 @@ export function createSync({
   ttlMs = 30_000,
   confirmMs = 250,
   retryBaseMs = 800,
+  chunkChars = 300_000,
   sleep = sleepDefault,
   now = Date.now,
 } = {}) {
@@ -20,15 +22,24 @@ export function createSync({
   if (!owner) throw new Error('createSync: 需要 owner（设备标识）')
 
   const lease = createLease({ backend, owner, ttlMs, confirmMs, sleep, now })
+  const store = createSnapshotStore({ backend, chunkChars })
   const status = {
     owner,
     phase: 'idle',
+    mode: null, // single | chunked
     lastSyncAt: null,
     lastError: null,
     conflicts: 0,
     busySkips: 0,
+    holder: null, // phase=busy 时是谁在写
     bytes: 0,
     snapshotSha: null,
+    requests: 0,
+    // 可视化用计数器（M2 成果③）
+    localChanges: 0, // 本次同步把本地改动推上去的次数
+    remoteChanges: 0, // 本次同步从远端拿到新东西的次数
+    merges: 0, // 两边都有改动、被合并的次数
+    last: null, // 上一次 syncOnce 的结果摘要
   }
   let timer = null
   let running = false
@@ -54,40 +65,62 @@ export function createSync({
       backend.endPass?.()
       status.phase = 'busy'
       status.busySkips++
+      status.holder = { owner: typeof got.holder === 'string' ? got.holder : got.holder?.owner ?? null, expiresAt: got.expiresAt ?? null }
+      status.last = { at: now(), result: 'busy', reason: got.reason, holder: status.holder.owner }
       return { status: 'busy', reason: got.reason, holder: got.holder ?? null }
     }
 
     try {
       status.phase = 'merging'
-      const remote = await backend.read(SNAPSHOT_FILE)
-      if (remote?.content) adapter.apply(base64ToBytes(remote.content))
+      const remote = await store.read()
+      // 先记下「应用远端之前」的本地指纹，才能分清本地改动与远端改动
+      let localChanged = false
+      let remoteChanged = false
+      if (remote) {
+        const localBefore = await sha256Hex(adapter.snapshot())
+        remoteChanged = localBefore !== remote.sha
+        // 先计数再 apply：apply 抛错时也要如实显示「远端其实有新数据」
+        if (remoteChanged) status.remoteChanges++
+        adapter.apply(remote.bytes) // 同 peerId 冲突会在这里抛 PEER_ID_CONFLICT
+      }
 
       const bytes = adapter.snapshot()
-      const want = bytesToBase64(bytes)
-      const changed = !remote || remote.content !== want
+      const sha = await sha256Hex(bytes)
+      localChanged = !remote || sha !== remote.sha
+      const changed = !remote || remote.sha !== sha
+
+      if (localChanged) status.localChanges++
+      if (remoteChanged && localChanged) status.merges++
 
       if (changed) {
         status.phase = 'uploading'
-        // 快照与租约一次写完；写后用 PATCH 回显逐字节校验（G8/G9）
-        const commit = await lease.commitWithSnapshot(want, remote?.sha ?? null)
-        if (!commit.ok) {
+        const prep = await lease.prepareCommit(sha)
+        if (!prep.ok) {
           status.phase = 'busy'
           status.busySkips++
-          return { status: 'busy', reason: commit.reason }
+          return { status: 'busy', reason: prep.reason }
         }
-        status.snapshotSha = commit.snapshotSha
+        // 小快照：快照 + 租约一次 PATCH；大快照：分片多次 PATCH，manifest 是提交点
+        const res = await store.write(bytes, { rev: remote?.rev ?? null, prevMode: remote?.mode ?? null, leaseEntry: prep.entry })
+        status.snapshotSha = res.sha
+        status.mode = res.mode
       } else {
         status.snapshotSha = remote.sha
+        status.mode = remote.mode
       }
 
       status.phase = 'idle'
       status.lastSyncAt = now()
       status.lastError = null
+      status.holder = null
       status.bytes = bytes.length
-      return { status: 'synced', changed, bytes: bytes.length, sha: status.snapshotSha }
+      status.requests = backend.stats?.requests ?? status.requests
+      status.last = { at: status.lastSyncAt, result: 'synced', localChanged, remoteChanged, changed, mode: status.mode, bytes: bytes.length }
+      return { status: 'synced', changed, localChanged, remoteChanged, bytes: bytes.length, sha: status.snapshotSha, mode: status.mode }
     } catch (e) {
       status.phase = 'error'
       status.lastError = e
+      status.last = { at: now(), result: 'error', code: e?.code ?? null, message: String(e?.message ?? e) }
       if (e?.code === 'READBACK_MISMATCH' || e?.code === 'VERSION_CONFLICT') status.conflicts++
       return { status: 'error', stage: 'sync', error: e }
     } finally {
@@ -115,5 +148,5 @@ export function createSync({
     timer = null
   }
 
-  return { syncOnce, start, stop, status, lease, backend, adapter }
+  return { syncOnce, start, stop, status, lease, backend, adapter, store }
 }
