@@ -18,7 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [22]
+        # 20 是 engines 下限、24 是下一个 LTS：README 写 ≥20，就得真在 20 上跑过。
+        node: [20, 22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -50,5 +51,6 @@ jobs:
         run: npm run smoke:pack
       - name: 体积表（只记录，不做门禁）
         run: npm run measure:engine
+
 
 

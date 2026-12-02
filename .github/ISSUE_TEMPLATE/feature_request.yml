@@ -1,0 +1,29 @@
+name: 功能建议
+description: 想让它做到现在做不到的事
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这个库刻意不做的事（先看一眼再提，避免白写）：
+        - 不造 CRDT 算法，不同步非文档数据；
+        - 不内置服务器 / 不接管传输层（WebSocket、中继）；
+        - 不自动按体积选引擎、不按写者数量自动切后端（这两条都被否决过，理由见 README §4.5 / §4.8）。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你想解决的问题
+      description: 场景 + 现在卡在哪，不要只写「想要 XX 功能」
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你设想的做法
+      description: 可选；如果涉及公开面和请求数，说明会不会改变现有承诺
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 试过/否决的替代方案
+      description: 比如自己在上层包一层、换后端、换引擎

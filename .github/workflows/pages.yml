@@ -1,0 +1,49 @@
+name: pages
+
+# 只发布 app/ + src/（保持兄弟目录：app.js 里是 '../src/...'，压平就 import 不到）。
+# 不用 branch 直发整仓：那样 docs/、tools/、test/ 都会出现在站点根目录下。
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'app/**'
+      - 'src/**'
+      - 'pages/**'
+      - 'package.json'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: 组装站点
+        run: |
+          mkdir -p _site
+          cp -r app _site/app
+          cp -r src _site/src
+          cp pages/index.html _site/index.html
+          ls -la _site _site/app | head -20
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
