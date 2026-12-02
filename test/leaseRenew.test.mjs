@@ -69,7 +69,7 @@ test('续租：stop() 之后彻底不再写 lease.json', async () => {
   await a.acquire()
   const hb = a.startAutoRenew({ intervalMs: 60 })
   await wait(150)
-  hb.stop()
+  await hb.stop()
   const writes = backend.writes.length
   await wait(300)
   assert.equal(backend.writes.length, writes, 'stop 后不应再有写入')
