@@ -51,14 +51,17 @@ const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-pack-'))
 const loro = await roundTrip('loro', path.join(base, 'loro'))
 const yjs = await roundTrip('yjs', path.join(base, 'yjs'))
 
-// ③ 同一份数据（200 条）两种引擎的快照体积：给读者一个可预期的比例
+// ③ 两种引擎都快照可写可读（体积比不在这里断言：倍率随语料重复度变，
+//    模板化语料能到 Loro 的 1/2–1/12，自然语言两家持平，用 `npm run measure:engine` 看全表）
 for (const [label, { A }] of [['loro', loro], ['yjs', yjs]]) {
   for (let i = 0; i < 200; i++) A.doc.getMap('ledger').set(`seed-${i}`, { text: `第 ${i} 条示例记录，内容长度接近真实待办`, at: i })
   A.commit()
 }
 const sizes = { loro: loro.A.snapshot().length, yjs: yjs.A.snapshot().length }
 assert.ok(sizes.loro > 0 && sizes.yjs > 0)
-ok('200 条快照体积', { ...sizes, 倍率: Number((sizes.yjs / sizes.loro).toFixed(2)) })
+assert.equal(loro.A.size(), 202, 'loro 应含 200 条种子 + 往返各 1 条')
+assert.equal(yjs.A.size(), 202, 'yjs 应含 200 条种子 + 往返各 1 条')
+ok('200 条快照可写可读（体积仅记录，别当倍率结论）', sizes)
 
 // ④ 重试策略：不碰网络，用假时钟验证「限流会退避、冲突不重试」
 let attempts = 0

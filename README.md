@@ -1,5 +1,7 @@
 # local-sync
 
+[![ci](https://github.com/xyykmkefke/local-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/xyykmkefke/local-sync/actions/workflows/ci.yml)
+
 ## 1. 用途
 
 把 Yjs / Loro 文档同步到**用户自己的** GitHub Gist、Git 仓库或本地文件，不需要自建服务器、不需要第三方账号、不造 CRDT 算法。一句话：给本地优先 PWA 补上「让 CRDT 真正跑在用户自己存储上」的那一层。
