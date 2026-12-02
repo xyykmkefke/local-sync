@@ -101,8 +101,8 @@
   - 断言本身的坑：面板是 shadow DOM，`document.body.innerText` 读不到 `.hint`，第一版 `panelWarns` 假阴性；改成从 `shadowRoot` 取，同时把收尾十一那个面板断言也一并修正。
   - 口径备注：Chromium 系 `localStorage` 上限约 5MB（按字符），iOS Safari 更紧且私密模式直接抛——所以这条警告在真机比桌面更常触发；真机仍没测，只是把「失败必须可见」钉住了。测试 106 → **108 项全过**（视图新增配额用例 + 提示条红/黄分级）。顺带把提示条配色分开了：以前只要是提示就染红，连「3 条在队列里等推送」也红得像故障；现在只有同步错误与配额写失败是红，排队/让路是黄。
 - **M3 收尾十三（公开前自检：别把自己的账号和死人路径一起公开）：完成（2026-12-02）**
-  - 起因：这仓库的验证大量依赖本机（截图、`gh` 登录态、私有参考目录），写下来必然把「只对本机成立」的东西留在文档里。首跑扫描器就抓到 **9 处**：4 处指向未入库的 `参考/` 目录（README §5、STATUS、M0、`tools/gist/README.md`）、1 处私有 gist id 明文（M2）、3 个探针脚本里写死 `C:\Users\ASUS\...` 绝对路径——公开后别人 clone 下来直接跑不了。
-  - 改法：新增 `tools/scan-public.mjs`（`npm run scan:public`）——只扫 `git ls-files` 的文本文件，四条规则（真实 token / 32 位 gist id / 家目录绝对路径 / `参考/` 死链），每条都带 `why` 与 `fix` 一起打印，命中即非 0 退出；`tools/scan-public.mjs` 与测试文件自身放行（它们必须写样本）。修法不是加豁免，是把内容换掉：README §5 改成只列 `docs/` 里的文档、gist id 脱敏成 `b9c2…727a`、三个 `.ps1` 探针改成 `$PSScriptRoot` 相对路径并把产物落在已 gitignore 的 `.probe-m0/`。
+  - 起因：这仓库的验证大量依赖本机（截图、`gh` 登录态、私有参考目录），写下来必然把「只对本机成立」的东西留在文档里。首跑扫描器就抓到 **9 处**：4 处指向工作区私有参考目录的死链（README §5、STATUS、M0、`tools/gist/README.md`）、1 处私有 gist id 明文（M2）、3 个探针脚本里写死本机家目录绝对路径（`C:\Users\…` 开头那种）——公开后别人 clone 下来直接跑不了。
+  - 改法：新增 `tools/scan-public.mjs`（`npm run scan:public`）——只扫 `git ls-files` 的文本文件，四条规则（真实 token / 32 位 gist id / 家目录绝对路径 / 私有参考目录死链），每条都带 `why` 与 `fix` 一起打印，命中即非 0 退出；`tools/scan-public.mjs` 与测试文件自身放行（它们必须写样本）。修法不是加豁免，是把内容换掉：README §5 改成只列 `docs/` 里的文档、gist id 脱敏成 `b9c2…727a`、三个 `.ps1` 探针改成 `$PSScriptRoot` 相对路径并把产物落在已 gitignore 的 `.probe-m0/`。
   - 顺带补齐「可公开」的另外两件硬要求：`LICENSE`（MIT，此前仓库没有许可，别人法律上不能用）+ `package.json` 的 `license` 与 `files` 白名单加 `LICENSE`。
   - 门禁化：`npm run scan:public` 进 CI 两个系统的 `test` job（跑在 `npm test` 之前），`test/scan-public.test.mjs` 3 项（能抓到四类样本 / 占位符与 40 位 sha 不误报 / 仓库当前 0 处），测试 108 → **111 项全过**。
   - 顺带纠掉 README §2 里还写着的「93 项单测」（已漂了三轮），改成 111 并补一句许可。
@@ -131,7 +131,7 @@
 1. ~~定默认引擎~~ —— **已完成（收尾十）**：默认 Yjs，`?engine=loro` 显式切；「按体积自动选」撤掉，因为体积倍率随语料从 0.54 到 11.9 变，而自动选需要先知道内容类型。现在这条是回归项（`npm run probe:engine`）。
 2. ~~离线期间排队并按序全推~~ —— **已完成（收尾十一）**：改动入队 `src/outbox.js`，断网零请求、面板显示待推几条，回网按序补推、成功才 ack、失败按退避自续。现在这条也是回归项（`npm run shot:console:queue`）。
 
-**再往后（收尾十三已做掉「可公开」这条）**：~~公开前的卫生检查~~ —— **已完成（收尾十三）**：`npm run scan:public` 扫 token / 私有 gist id / 家目录绝对路径 / `参考/` 死链（首跑 9 处，全改掉而不是豁免），补 MIT `LICENSE`，两道门都进了 CI，现在是回归项。
+**再往后（收尾十三已做掉「可公开」这条）**：~~公开前的卫生检查~~ —— **已完成（收尾十三）**：`npm run scan:public` 扫 token / 私有 gist id / 家目录绝对路径 / 私有参考目录死链（首跑 9 处，全改掉而不是豁免），补 MIT `LICENSE`，两道门都进了 CI，现在是回归项。
 
 排在后面的才是：真机移动浏览器实测（iOS Safari 的 wasm/配额是真空白）。**完全不打算做**：为 Gist 做强一致、WS 传输层、跨账号共享。
 
