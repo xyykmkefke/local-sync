@@ -123,3 +123,12 @@ test('UI：提示条颜色分级——「排队/让过」是黄，「出错/存�
   const quiet = deriveView({ phase: 'idle', lastSyncAt: now }, { now })
   assert.equal(quiet.hintTone, null)
 })
+
+test('后端能力位：面板必须说清「这个后端有没有 CAS」', () => {
+  const gist = deriveView({ backend: 'gist', hasCas: false, phase: 'idle', lastSyncAt: now }, { now })
+  assert.equal(gist.meta.find((m) => m.key === 'backend').value, 'Gist · 租约（无 CAS）')
+  const repo = deriveView({ backend: 'repo', hasCas: true, phase: 'idle', lastSyncAt: now }, { now })
+  assert.equal(repo.meta.find((m) => m.key === 'backend').value, 'Git 仓库 · CAS 写前校验')
+  const unknown = deriveView({ phase: 'idle', lastSyncAt: now }, { now })
+  assert.equal(unknown.meta.find((m) => m.key === 'backend').value, '—', '不知道后端就别编名字')
+})

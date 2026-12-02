@@ -231,3 +231,7 @@ test('写后校验：远端回的内容指纹不对 → READBACK_MISMATCH，不�
   const ok = await b.write('sync.loro.b64', 'next-write', { baseSha: cur.sha })
   assert.equal(ok.sha, await gitBlobSha('next-write'))
 })
+
+test('后端能力位：仓库后端声明 hasCas=true', () => {
+  assert.equal(makeBackend(makeRepoApi()).hasCas, true)
+})

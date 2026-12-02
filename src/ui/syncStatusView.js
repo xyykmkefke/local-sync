@@ -25,6 +25,16 @@ const fmtAgo = (ts, now = Date.now()) => {
   return `${Math.round(s / 3600)} 小时前`
 }
 
+// 后端名字只在面板上用，写成人话；未知的 kind 直接显示原值（不编）
+const BACKEND_LABELS = {
+  gist: 'Gist',
+  repo: 'Git 仓库',
+  file: '本地文件',
+  localStorage: '浏览器本地存储',
+  memory: '内存',
+  fake: '测试替身',
+}
+
 export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } = {}) {
   const phase = PHASES[status.phase] || { tone: 'idle', label: String(status.phase ?? '空闲') }
   let tone = phase.tone
@@ -75,6 +85,14 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
   }
 
   const requests = status.requests ?? 0
+  // 后端能力位：无 CAS 的后端，双写只能靠「租约 + 读回」，那个极小窗口是客观存在的。
+  // 这句话必须出现在面板上——否则用户以为「同步成功」等于「绝不覆盖」，那正是丢库的来源。
+  const backendLabel = BACKEND_LABELS[status.backend] ?? null
+  const guard = backendLabel
+    ? status.hasCas
+      ? 'CAS 写前校验'
+      : '租约（无 CAS）'
+    : '—'
   const items = [
     { key: 'local', label: '本地改动', value: status.localChanges ?? 0, tone: 'local' },
     { key: 'remote', label: '远端改动', value: status.remoteChanges ?? 0, tone: 'remote' },
@@ -89,6 +107,7 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
     hintTone: hint ? hintTone : null,
     items,
     meta: [
+      { key: 'backend', label: '后端', value: backendLabel ? `${backendLabel} · ${guard}` : '—' },
       { key: 'mode', label: '存储', value: status.mode === 'chunked' ? '分片 + manifest' : status.mode === 'single' ? '单文件' : '—' },
       { key: 'bytes', label: '快照', value: fmtBytes(status.bytes) },
       { key: 'requests', label: '请求数', value: requests ? String(requests) : '—' },
