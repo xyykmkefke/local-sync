@@ -28,6 +28,8 @@
     "shot:console:gist": "node tools/shot-console-gist.mjs",
     "shot:console:big": "node tools/shot-console-big.mjs",
     "shot:console:chunk": "node tools/shot-console-chunk.mjs",
+    "shot:console:yjs": "node tools/shot-console-yjs.mjs",
+    "vendor:yjs": "node tools/vendor-yjs.mjs",
     "probe:raw": "node tools/probe-raw-bisect.mjs",
     "count:migration": "node tools/count-migration.mjs",
     "test": "node --test"

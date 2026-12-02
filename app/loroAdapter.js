@@ -8,6 +8,8 @@ import init, { LoroDoc } from './vendor/loro-web/index.js'
 // 模块顶层就 init：import 这份文件的地方（app.js）自动等到 wasm 就绪
 await init()
 
+export const ENGINE = 'loro'
+
 const U32 = 2 ** 32
 
 export class BrowserLoroAdapter {
@@ -35,8 +37,23 @@ export class BrowserLoroAdapter {
   version() { return this.doc.oplogVersion() }
   deltaSince(v) { return this.doc.export({ mode: 'update', from: v }) }
   state() { return this.doc.toJSON() }
+
+  // Loro 的改动要显式 commit 才落成一个事务；Yjs 没有这一步。
+  // 应用层只调 adapter.commit()，两家引擎的差异就收在各自文件里。
+  commit() { this.doc.commit() }
+
+  map() { return this.doc.getMap('items') }
+
+  // 不能写成 map.get(id).set(...)：Loro 的 get() 返回的是值快照（实测抛 cur.set is not a function），
+  // 要改字段就整条重设。
+  put(id, value) { this.map().set(id, value) }
+
+  remove(id) { this.map().delete(id) }
+
   items() {
-    const map = this.doc.getMap('items')
+    const map = this.map()
     return [...map.entries()].map(([id, v]) => ({ id, ...(typeof v?.toJSON === 'function' ? v.toJSON() : v) }))
   }
 }
+
+export function createAdapter(peerId) { return new BrowserLoroAdapter(peerId) }

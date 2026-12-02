@@ -11,6 +11,8 @@ html,body{margin:0;background:var(--bg);color:var(--ink);
 .brand{display:flex;align-items:center;gap:8px;font-size:15px;white-space:nowrap}
 .dotmark{width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,#2563eb,#16a34a)}
 .tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap}
+.tag.engine{cursor:pointer;font-variant-numeric:tabular-nums}
+.tag.engine:hover{color:var(--ink);border-color:var(--ink)}
 .net{font-size:11px;font-weight:600;color:#b45309;background:#fef3c7;border:1px solid #fcd34d;border-radius:6px;padding:1px 6px;white-space:nowrap}
 body.offline .dotmark{background:#d97706}
 .who{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}

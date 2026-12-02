@@ -1,6 +1,8 @@
-// 同步调试台：两个标签页改同一份 Loro 文档，看它们怎么收敛。
+// 同步调试台：两个标签页改同一份文档，看它们怎么收敛。
 // 三条通道同时演示：① BroadcastChannel 即时合并（零网络）② 本地存储当"云"（同步引擎走真代码）③ 可选真 Gist。
-import { BrowserLoroAdapter } from './loroAdapter.js'
+//
+// 引擎可换：默认 Loro（wasm 4.2MB、快照小），?engine=yjs 或 localStorage 里记住的选择则用 Yjs（纯 JS、快照大）。
+// 两家的二进制互不兼容，所以引擎还决定本地快照 key 与本地「云」的 key 前缀（见 src/engineSelect.js）。
 import { createLocalStorageBackend } from './localBackend.js'
 import { createSync } from '../src/createSync.js'
 import { createRetryLoop } from '../src/retry.js'
@@ -9,22 +11,30 @@ import { getOrCreatePeerId } from '../src/deviceId.js'
 import { createGistBackend } from '../src/backends/gist.js'
 import { defineSyncStatus } from '../src/ui/sync-status.js'
 import { bytesToBase64, base64ToBytes } from '../src/base64.js'
+import { normalizeEngineName, engineSpec, docKeyFor, cloudPrefixFor } from '../src/engineSelect.js'
 
 defineSyncStatus()
+
+// 引擎在 URL 参数里优先（验收脚本用），其次是上次选过的，最后回落 loro。
+const params = new URLSearchParams(location.search)
+const ENGINE = normalizeEngineName(params.get('engine') ?? localStorage.getItem('local-sync:engine'))
+const ENGINE_SPEC = engineSpec(ENGINE)
+// 动态 import：选 yjs 时就不该把 4.2MB wasm 拉下来，反过来也一样。
+const adapterModule = ENGINE === 'yjs' ? await import('./yjsAdapter.js') : await import('./loroAdapter.js')
 
 // 注意：peerId 必须「每标签页唯一」，不能用 localStorage 的设备级 id。
 // 两个标签页若共用 peerId，各自产生操作后一同步就撞 op id（Loro 会抛 Every op id should be unique）。
 // 所以这里用 sessionStorage：同一标签页刷新不变，两个标签页互不相同。
 const peer = getOrCreatePeerId({ storage: sessionStorage, key: 'local-sync:tabPeerId' })
-const adapter = new BrowserLoroAdapter(peer.peerId)
-const localCloud = createLocalStorageBackend()
 const owner = '本机·' + peer.peerId.toString(36).slice(-6)
+const adapter = adapterModule.createAdapter(peer.peerId)
+const localCloud = createLocalStorageBackend({ prefix: cloudPrefixFor(ENGINE) })
 
 // 本地快照必须自己存一份：刷新后文档是空的，而 peerId 又沿用同一个，
 // 这时先写新操作、再从远端拉同一 peer 的旧操作 → Loro 直接抛
 // "Every op id should be unique. ID 0@<peer> has been used"（实测踩过）。
 // 有了这份本地快照，刷新/断网重开都能先把文档恢复回来，再同步。
-const DOC_KEY = 'local-sync:doc'
+const DOC_KEY = docKeyFor(ENGINE)
 function persistDoc() {
   try {
     localStorage.setItem(DOC_KEY, bytesToBase64(adapter.snapshot()))
@@ -68,7 +78,7 @@ function log(msg) {
 }
 
 function commitAndShare(reason) {
-  adapter.doc.commit()
+  adapter.commit()
   persistDoc()
   link.broadcastSnapshot(adapter.snapshot())
   render()
@@ -105,13 +115,13 @@ function render() {
       const next = prompt('改成什么？', it.text ?? '')
       if (next == null) return
       // LoroMap.get() 拿回来的是值快照，不是可写的子 map，所以整条重设
-      adapter.doc.getMap('items').set(it.id, { text: next, at: it.at ?? Date.now() })
+      adapter.put(it.id, { text: next, at: it.at ?? Date.now() })
       commitAndShare('改了一条')
     }
     const del = document.createElement('button')
     del.textContent = '删'
     del.onclick = () => {
-      adapter.doc.getMap('items').delete(it.id)
+      adapter.remove(it.id)
       commitAndShare('删了一条')
     }
     li.append(txt, meta, edit, del)
@@ -124,6 +134,19 @@ function renderWho() {
   const role = link.isLeader() ? '队长（负责远端）' : '跟随（远端交给队长）'
   $('who').textContent = `标签页 ${peer.peerId.toString(36).slice(-6)} · 同伴 ${Math.max(0, peers.length - 1)} · ${role}`
   $('role').textContent = `${peers.length} 个标签页`
+  const tag = $('engineTag')
+  if (tag) {
+    tag.textContent = `引擎 ${ENGINE_SPEC.short}`
+    tag.title = ENGINE_SPEC.label + ' · 点击切换（换引擎会换一套独立数据，原来的内容不会丢，只是互不相通）'
+  }
+}
+
+// 点引擎标签就切到另一家并重开：两套引擎的字节互不兼容，不能热替换。
+$('engineTag').onclick = () => {
+  const next = ENGINE === 'yjs' ? 'loro' : 'yjs'
+  localStorage.setItem('local-sync:engine', next)
+  log(`切到 ${next} 引擎，正在重开…`)
+  setTimeout(() => location.reload(), 200)
 }
 
 // 分片阈值可以从 URL 调：?chunk=20000 强制走进分片模式（验收脚本用它造真正的多分片场景）。
@@ -230,7 +253,7 @@ $('addBtn').onclick = () => {
   if (!text) return
   const id = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
   mutating = true
-  adapter.doc.getMap('items').set(id, { text, at: Date.now() })
+  adapter.put(id, { text, at: Date.now() })
   mutating = false
   $('newText').value = ''
   commitAndShare('加了一条')
@@ -275,10 +298,13 @@ $('resetDoc').onclick = () => {
 render()
 renderWho()
 log(`本标签页 peerId=${peer.peerId}${peer.created ? '（新生成）' : '（沿用）'}`)
+log(`引擎 ${ENGINE_SPEC.short}：${ENGINE_SPEC.label}${ENGINE_SPEC.needsWasm ? '（首次打开要取 4.2MB wasm）' : '（离线只依赖脚本缓存）'}`)
 
 // 给自动化脚本用的最小钩子（不参与业务逻辑）
 window.__app = {
   peerId: peer.peerId,
+  engine: ENGINE,
+  engineNeedsWasm: ENGINE_SPEC.needsWasm,
   items: () => adapter.items().map((i) => i.text),
   add: (text) => {
     $('newText').value = text
