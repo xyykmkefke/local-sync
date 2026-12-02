@@ -66,6 +66,11 @@
   - 新增两条防回归单测：vendor 与 `node_modules` 一致性（`--check`）、`sw.js` 清单覆盖 vendor 下所有文件。
   - 验收 `npm run shot:console:yjs`：双标签收敛、队长唯一、同步 199 B、刷新恢复、**断网重开能开也能写**、0 报错；截图 `console-yjs.png` / `console-yjs-offline.png`。
   - 顺手删掉 SW 里「activate 后台补 4.2MB wasm」——页面打开时 Loro 的 `init()` 已经取过并进缓存，那段是纯重复下载，对 yjs 用户更是浪费。测试 **84 → 90 项全过**；`shot:console`（Loro 路径）、`probe:sw`（66 条全可达）同步回归绿。
+- **M3 收尾六（发布面：装进干净项目能跑）：完成（2026-12-02）**
+  - 首次做「脱离本仓库」的验证：`npm run smoke:pack` = `npm pack` → 临时目录 `npm i` 那个 tarball → 只 `import 'local-sync'` 跑两种引擎的文件后端往返。**第一次跑就红了**：`A.doc.commit is not a function` —— `LoroAdapter` 有 `doc.commit()`，`YjsAdapter` 的 `doc` 是 `Y.Doc` 没有，README 的「换引擎」写法在第二家上必炸。修法是两个适配器都提供 `commit()`（Loro 真提交 / Yjs 空实现）。
+  - 补发布面：`src/index.js`（29 个导出，只放「调用方真的要用的」，`sha256Hex` 这类内部件不外泄）、`package.json` 的 `exports` 映射（12 个子路径）、`files` 白名单（只有 `src` + `README.md`）。tarball 从 4.8 MB / 154 文件降到 **31 KB / 21 文件**。
+  - 新增 `test/public-surface.test.mjs` 3 项（导出齐全且不泄内部件、exports 每个目标真实存在且根入口能 import、files 白名单不含 app/docs/tools/test/demo）。测试 **90 → 93 项全过**。
+  - 小坑：Windows 上动态 `import()` 不认裸绝对路径，必须 `pathToFileURL`；`spawnSync` 走 `shell` 时路径带空格（本仓库就在 `git sample` 下）要把参数自己加引号，否则 `tar` 把路径按空格截断。
 
 ## 阻塞项 / 待决
 
@@ -78,9 +83,11 @@
 
 按性价比排，下一阶段先做**「自动选引擎」不如先做「公开前的三件小事」**——因为引擎切换已经是可用的（人工切），而下面这三件不做，别人拿去用会当场踩：
 
-1. **`npm pack` 试装一遍**：现在所有验证都在本仓库里跑（`src/` + `demo/` + `app/` 同仓），没人验证过「装进一个干净项目、只看 `README` 能不能跑起来」。这是公开前的最后一道门。
-2. **`STATUS.md` / `README` 的自相矛盾清理**：M0 时期的结论（如「1.4MB raw 被掐断」）与 M3 的新结论（HTTP/2 才是主因）现在并存，读者会困惑。
+1. ~~**`npm pack` 试装一遍**~~ —— **已完成（收尾六）**：`npm run smoke:pack` 会真的装进临时项目并跑两种引擎，当场抓到 `commit()` 不对称。这一条不再是待办，是回归项。
+2. **`STATUS.md` / `README` 的自相矛盾清理**：M0 时期的结论（如「1.4MB raw 被对端掐断」）与 M3 的新结论（HTTP/2 才是主因）现在并存，读者会困惑。
 3. **把 `?chunk` 默认值讲清**：库默认 300k、调试台默认 50k，两个数字不同是有意的（演示要早点看到分片），但文档里没写这一句。
+
+排在后面的才是：按体积/启动成本自动选引擎、离线期间排队并按序全推（现在只保证「回网补一次」，CRDT 快照语义下不丢数据，但触发会合并）。**完全不打算做**：为 Gist 做强一致、WS 传输层、跨账号共享。
 
 排在后面的才是：按体积/启动成本自动选引擎、离线期间排队并按序全推（现在只保证「回网补一次」，CRDT 快照语义下不丢数据，但触发会合并）。**完全不打算做**：为 Gist 做强一致、WS 传输层、跨账号共享。
 

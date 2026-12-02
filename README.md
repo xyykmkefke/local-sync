@@ -49,11 +49,15 @@ npm run shot:console
 npm run shot:console:gist
 
 npm test
+# 发布面自检：npm pack → 装进全新临时项目 → 只 import 包名跑一遍（不需要发布到 registry）
+npm run smoke:pack
 ```
 
 ## 4.1 接入示例（三行）
 
 ```js
+import { createSync, createLoroAdapter, createGistBackend, getOrCreatePeerId } from 'local-sync'
+
 const backend = createGistBackend({ gistId, token })                       // 或 createFileBackend({ dir })
 const { peerId } = getOrCreatePeerId()                                     // 每台设备唯一、落 localStorage
 const sync = createSync({ adapter: createLoroAdapter(peerId), backend, owner: 'device-a' })
@@ -61,6 +65,10 @@ await sync.syncOnce()                                                      // �
 ```
 
 语义：**拿租约 → 拉远端并合并 → 写回合并结果 → 读回逐字节校验 → 释放租约**。拿不到租约时完全不写（本地改动留在本地），写后校验不符即抛 `READBACK_MISMATCH` 而不是静默成功。同步期间自动续租（TTL/3 一次心跳），提交那一刻暂停心跳避免 `lease.json` 的 baseSha 打架；心跳发现被顶掉则抛 `LEASE_LOST` 并放弃写入。
+
+上面这几行不是「照文档写的」，是**装进一个全新项目后真跑过的**：`npm run smoke:pack` 会 `npm pack` → 建临时目录 → `npm i` 那个 tarball → 只 `import 'local-sync'` 跑两种引擎的文件后端往返。第一次跑就抓出真问题：`LoroAdapter` 有 `doc.commit()`，而 `YjsAdapter` 的 `doc` 是 `Y.Doc`、没有这个方法，于是「换引擎」的代码在第二家上直接 `TypeError: A.doc.commit is not a function`。现在两个适配器都提供 `commit()`（Loro 真提交、Yjs 空实现），调用方不用分叉。
+
+包发布面：tarball **31 KB / 21 个文件**（`files` 白名单只有 `src` 与 `README.md`——4.2 MB wasm、截图、tools 都不进包），`exports` 映射覆盖 `local-sync`、`local-sync/doc/{loro,yjs}`、`local-sync/backends/{gist,file,memory,fake}`、`local-sync/{retry,tabs,deviceId,engine,migrate}`。这两件事各有单测盯着（`test/public-surface.test.mjs`），免得改了目录结构、装出去才发现 import 不到。
 
 ⚠️ **`devicePeerId` 必须按设备唯一并持久化**：用 `getOrCreatePeerId()`（`src/deviceId.js`，落 `localStorage`，脏值/越界值自动重生成，storage 不可用时降级为不持久化并标 `persisted:false`）。Loro 的硬约束是「同一 peerId 不能在两处产生新操作」：写死 `peerId=1` 的 PWA，一旦某个设备离线先改再导入远端快照，就会抛 `Every op id should be unique. ID 0@1 has been used`；每次启动随机则会历史分叉。这条已固化为测试（`test/peerId.test.mjs`、`test/deviceId.test.mjs`）。
 
@@ -138,7 +146,7 @@ import { createYjsAdapter } from './src/doc/yjs.js'
 const adapter = createYjsAdapter(peerId)   // 同一套 apply/snapshot/version/deltaSince/state/size
 ```
 
-同步层一行都不用改：`createSync` 只认这 6 个方法。两种实现跑同一套契约测试（`test/adapter-contract.test.mjs`，9 项）。实测 500 条记录的快照：**Loro 14,337 B / Yjs 23,786 B（Yjs 是 1.66 倍）**——用体积换「不需要 wasm」。
+同步层一行都不用改：`createSync` 只认这 6 个方法。两种实现跑同一套契约测试（`test/adapter-contract.test.mjs`，9 项）。实测 500 条记录的快照：**Loro 14,337 B / Yjs 23,786 B（Yjs 是 1.66 倍）**——用体积换「不需要 wasm」。另一份语料（200 条更长的中文记录，`npm run smoke:pack` 里跑的那份）是 **6,362 B vs 17,814 B（2.8 倍）**：倍率随记录长度变化，别把某一个数字当常数。
 
 **浏览器里已经真跑过**：调试台加 `?engine=yjs`（或点标题栏的「引擎 yjs」标签切换，会记住）。切换后 `app/app.js` 用动态 import 只加载对应引擎，所以选 yjs 时那 4.2MB wasm 一次都不会被请求（验收脚本 `tools/shot-console-yjs.mjs` 直接断言 `wasmRequests: 0`）。离线也验过：断网重开照样进得去、写得进。
 

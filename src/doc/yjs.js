@@ -33,6 +33,9 @@ export class YjsAdapter {
 
   snapshot() { return Y.encodeStateAsUpdate(this.doc) }
 
+  /** Yjs 每次改完自动合批，没有 Loro 那种显式 commit；留空实现让调用方不用分叉 */
+  commit() {}
+
   version() { return Y.encodeStateVector(this.doc) }
 
   deltaSince(versionToken) { return Y.encodeStateAsUpdate(this.doc, versionToken) }

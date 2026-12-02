@@ -11,6 +11,25 @@
     "sync",
     "pwa"
   ],
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./src/index.js",
+    "./doc/loro": "./src/doc/loro.js",
+    "./doc/yjs": "./src/doc/yjs.js",
+    "./backends/gist": "./src/backends/gist.js",
+    "./backends/file": "./src/backends/file.js",
+    "./backends/memory": "./src/backends/memory.js",
+    "./backends/fake": "./src/backends/fake.js",
+    "./retry": "./src/retry.js",
+    "./tabs": "./src/tabs.js",
+    "./deviceId": "./src/deviceId.js",
+    "./engine": "./src/engineSelect.js",
+    "./migrate": "./src/migrate.js",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "probe:yjs": "node tools/probe-yjs.mjs",
     "probe:loro": "node tools/probe-loro.mjs",
@@ -32,7 +51,8 @@
     "vendor:yjs": "node tools/vendor-yjs.mjs",
     "probe:raw": "node tools/probe-raw-bisect.mjs",
     "count:migration": "node tools/count-migration.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "smoke:pack": "node tools/smoke-pack.mjs"
   },
   "dependencies": {
     "loro-crdt": "1.19.1",
