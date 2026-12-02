@@ -34,6 +34,8 @@ export function createSync({
     holder: null, // phase=busy 时是谁在写
     bytes: 0,
     snapshotSha: null,
+    // 上一次同步结束时的本地快照指纹：用来判断「本地自那以后有没有动过」，快路径靠它
+    localSha: null,
     requests: 0,
     // 可视化用计数器（M2 成果③）
     localChanges: 0, // 本次同步把本地改动推上去的次数
@@ -51,12 +53,50 @@ export function createSync({
   let timer = null
   let running = false
 
+  // 快路径：CAS 后端 + 本地自上次同步没动过 → 先读远端看看有没有事。
+  // 命中时只花 2 个 GET，连租约都不碰（只读同步本来就不需要写权）。
+  // 代价非 CAS 后端不吃这条路：Gist 写完没有服务端前置条件，拿到旧 rev 再写会把别人的更新盖掉。
+  async function tryFastPath() {
+    if (!backend.hasCas || !status.localSha) return null
+    const localBefore = await sha256Hex(adapter.snapshot())
+    if (localBefore !== status.localSha) return null // 本地有改动，别先白读一遍
+    const remote = await store.read()
+    if (!remote) return null // 远端空/被删：该走正常流程把本地推上去
+    let remoteChanged = false
+    if (localBefore !== remote.sha) {
+      remoteChanged = true
+      status.remoteChanges++
+      adapter.apply(remote.bytes)
+    }
+    const bytes = adapter.snapshot()
+    const sha = await sha256Hex(bytes)
+    if (sha !== remote.sha) return null // 合并之后还是不一致，交给租约路径去写
+    status.phase = 'idle'
+    status.lastSyncAt = now()
+    status.lastError = null
+    status.holder = null
+    status.snapshotSha = sha
+    status.mode = remote.mode
+    status.bytes = bytes.length
+    status.localSha = sha
+    status.requests = backend.stats?.requests ?? status.requests
+    status.last = { at: status.lastSyncAt, result: 'synced', localChanged: false, remoteChanged, changed: false, mode: remote.mode, bytes: bytes.length, fastPath: true }
+    return { status: 'synced', changed: false, localChanged: false, remoteChanged, bytes: bytes.length, sha, mode: remote.mode, fastPath: true }
+  }
+
   async function syncOnce() {
     if (running) return { status: 'skipped', reason: 'in-flight' }
     running = true
-    status.phase = 'acquiring'
-    // 一个 pass 内的读共享一次 GET（Gist 后端实现缓存），pass 结束即失效
     backend.beginPass?.()
+    try {
+      const fast = await tryFastPath().catch(() => null) // 快路径读失败就当没命中，别把同步弄挂
+      if (fast) {
+        running = false
+        backend.endPass?.()
+        return fast
+      }
+    } catch { /* 交给正常流程 */ }
+    status.phase = 'acquiring'
     let got
     try {
       got = await lease.acquire()
@@ -129,6 +169,7 @@ export function createSync({
         status.mode = remote.mode
       }
 
+      status.localSha = sha
       status.phase = 'idle'
       status.lastSyncAt = now()
       status.lastError = null
