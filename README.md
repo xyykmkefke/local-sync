@@ -10,7 +10,7 @@
 
 **进行中 · M0/M1/M2/M3 已落地**（2026-12-01，2026-12-02 收尾）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
 
-这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：129 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。
+这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：130 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。
 
 ## 3. 依赖与运行环境
 
@@ -82,7 +82,7 @@ const sync = createSync({ adapter: createLoroAdapter(peerId), backend, owner: 'd
 await sync.syncOnce()                                                      // 或 sync.start({ intervalMs: 60000 })
 ```
 
-语义：**拿租约 → 拉远端并合并 → 写回合并结果 → 读回逐字节校验 → 释放租约**。拿不到租约时完全不写（本地改动留在本地），写后校验不符即抛 `READBACK_MISMATCH` 而不是静默成功。同步期间自动续租（TTL/3 一次心跳），提交那一刻暂停心跳避免 `lease.json` 的 baseSha 打架；心跳发现被顶掉则抛 `LEASE_LOST` 并放弃写入。
+无 CAS 后端（Gist / 文件 / 本地存储）的语义：**拿租约 → 拉远端并合并 → 写回合并结果 → 读回逐字节校验 → 释放租约**。有 CAS 的仓库后端省掉首尾两步（见 §4.7）。拿不到租约时完全不写（本地改动留在本地），写后校验不符即抛 `READBACK_MISMATCH` 而不是静默成功。同步期间自动续租（TTL/3 一次心跳），提交那一刻暂停心跳避免 `lease.json` 的 baseSha 打架；心跳发现被顶掉则抛 `LEASE_LOST` 并放弃写入。
 
 上面这几行不是「照文档写的」，是**装进一个全新项目后真跑过的**：`npm run smoke:pack` 会 `npm pack` → 建临时目录 → `npm i` 那个 tarball → 只 `import 'local-sync'` 跑两种引擎的文件后端往返。第一次跑就抓出真问题：`LoroAdapter` 有 `doc.commit()`，而 `YjsAdapter` 的 `doc` 是 `Y.Doc`、没有这个方法，于是「换引擎」的代码在第二家上直接 `TypeError: A.doc.commit is not a function`。现在两个适配器都提供 `commit()`（Loro 真提交、Yjs 空实现），调用方不用分叉。
 
@@ -160,7 +160,7 @@ npm run shot:console:repo   # 建临时私有仓库 → 在界面里填表连上
 npm run probe:sw        # 逐条验证 sw.js 的 SHELL 列表是否都取得到
 ```
 
-**仓库后端在界面上也能连**：侧栏切到「用 Git 仓库」，填 owner / repo / 分支 / 快照目录（basePath，可留空）/ token 即可，连上后面板会直接写「后端 Git 仓库 · CAS 写前校验」，并按新口径显示「请求数 6」（只拉不改时是 2）。token 和其他后端一样只存本机 localStorage，输入框是密码型；建议用只勾了 Contents 读写权限的 fine-grained token。截图见 `docs/img/console-repo-cas.png`（脚本自建临时私有仓库、跑完删掉，远端真出现 `lease.json` 与快照文件才判绿）。
+**仓库后端在界面上也能连**：侧栏切到「用 Git 仓库」，填 owner / repo / 分支 / 快照目录（basePath，可留空）/ token 即可，连上后面板会直接写「后端 Git 仓库 · CAS 写前校验 · 免租约」，并按新口径显示「请求数 3、1 个 commit」（本地和远端都没动时是 2）。token 和其他后端一样只存本机 localStorage，输入框是密码型；建议用只勾了 Contents 读写权限的 fine-grained token。截图见 `docs/img/console-repo-cas.png`（脚本自建临时私有仓库、跑完删掉，远端真出现快照文件、且**没有** `lease.json` 才判绿）。
 
 **离线改动不悬空**：每次本地改动都进待推队列（`src/outbox.js`，按引擎分开存 `local-sync:outbox:<engine>`）。断网时一次请求都不发（以前是每次编辑都打一轮退避），面板显示「待推 N 条」；回网自动按序补推，成功才 ack，失败保留队列并按 5→10→20→40→60 秒退避自己再试——不依赖「用户再编辑一次」。这里说的「按序」不是一条一次请求：CRDT 快照本身包含全部本地状态，逐条推只会把同一份快照重复 PATCH，白烧配额，所以一次成功推送 ack 掉它覆盖到的整批。
 
@@ -253,13 +253,13 @@ const sync = createSync({ adapter: createYjsAdapter(peerId), backend, owner: '�
 await sync.syncOnce()
 ```
 
-代价要看清：**一次写同步 6 个请求**（3 GET + 3 PUT：租约、manifest 探测、单体快照各读一次；租约、快照、「提交并释放」各写一次）；**只拉不改只要 2 个 GET**——本地自上次同步没动过时先读远端，能合上就不取租约（CAS 后端才敢这么干，见 §4.7 末尾）。多文件仍做不到原子提交，靠「manifest 最后写」当提交点，一次写同步会留 3 个 commit（不是 4 个：释放并进了提交那次写）。Contents API 单文件硬顶 1MB，后端在 700k 字符处先报 `REPO_CHUNK_TOO_BIG`。所以选型不是「谁更好」，而是按写者数量走：单写者小快照用 Gist 省一个请求，多写者要硬保证用仓库。
+**有 CAS 的后端不写租约**（收尾二十一）：互斥就是写入自带的 `sha`——读到版本 A、写的时候别人已经写了 B，当场 409，重读、合并、再写一次（最多重试 2 次）。所以一次写同步只要 **3 个请求、1 个 commit**（`GET manifest` → `GET 快照` → `PUT 快照`）；本地没动、远端也没动是 **2 个 GET**；拉到别人的改动并落地是 5 个（2 读 + 3 写）。无 CAS 后端（Gist / 文件 / 本地存储）仍走租约 + 读回，那套不变。多文件仍做不到原子提交，靠「manifest 最后写」当提交点。Contents API 单文件硬顶 1MB，后端在 700k 字符处先报 `REPO_CHUNK_TOO_BIG`。所以选型不是「谁更好」，而是按写者数量走：单写者小快照用 Gist 省一个请求，多写者要硬保证用仓库。
 
 写后校验不额外花请求：Contents API 回的 `content.sha` 是 **git blob 的 SHA-1**（`sha1("blob <字节数>\0" + 内容)`），本地算一遍比对，不一致就报 `READBACK_MISMATCH`——截断、代理改写、服务端异常都会在这里现形，而不是等下次读到坏数据。
 
 `npm run probe:repo` 会建一个临时私有仓库、在真网络上验三条：「已存在不带 sha 被拒」「过期 sha 被拒」「冲突后内容没被覆盖」，再让两台设备经真 `createSync` 收敛，跑完删掉仓库。实测与限制见 `docs/Git仓库后端-2026-12-02.md`。
 
-不想写代码也能试：调试台侧栏「用 Git 仓库」填表即可连上，面板显示「Git 仓库 · CAS 写前校验」；`npm run shot:console:repo` 会自动建临时仓库、走界面填表、真同步一次、断言远端有 `lease.json` 与快照，然后删仓库，截图 `docs/img/console-repo-cas.png`。
+不想写代码也能试：调试台侧栏「用 Git 仓库」填表即可连上，面板显示「Git 仓库 · CAS 写前校验 · 免租约」；`npm run shot:console:repo` 会自动建临时仓库、走界面填表、真同步一次、断言远端有快照且没有 `lease.json`，然后删仓库，截图 `docs/img/console-repo-cas.png`。
 
 ## 4.8 该选哪个后端（不自动切）
 
@@ -268,11 +268,11 @@ await sync.syncOnce()
 | 场景 | 选哪个 | 依据 |
 |---|---|---|
 | 一台设备，或多人但不同时编辑 | Gist | 一次同步 4–5 请求（无变更 4、有变更 5），多文件一次 PATCH 原子，租约够用 |
-| 多设备可能同时写、不能接受任何丢更新 | 仓库后端 | `sha` 前置条件（409/422）+ 写后 blob sha 校验；写同步 6 请求，只拉不改 2 请求 |
+| 多设备可能同时写、不能接受任何丢更新 | 仓库后端 | `sha` 前置条件（409/422）+ 写后 blob sha 校验；写同步 3 请求 / 1 个 commit，本机与远端都没动 2 请求，且不写租约文件 |
 | 已有私有仓库、不想再建 gist | 仓库后端 | 快照放 `basePath` 子目录，与源码共存 |
 | 单机、离线演示 | 文件后端 | 零网络 |
 
-能力位是公开的：后端对象上有 `hasCas`（Gist/文件/浏览器本地存储为 `false`，仓库与内存为 `true`），`createSync().status` 里带 `backend` 与 `hasCas`，面板上直接写成「后端 浏览器本地存储 · 租约（无 CAS）」——用户不必翻文档才知道自己享受不到 CAS。验收：`npm run shot:console:backend`（渲染后读 shadow DOM 断言这句话真的在面板上，截图 `docs/img/console-backend-cas.png`）。
+能力位是公开的：后端对象上有 `hasCas`（Gist/文件/浏览器本地存储为 `false`，仓库与内存为 `true`），`createSync().status` 里带 `backend` 与 `hasCas`，面板上直接写成「后端 浏览器本地存储 · 租约（无 CAS）」、仓库那边写成「CAS 写前校验 · 免租约」——用户不必翻文档才知道自己走的是哪套互斥。验收：`npm run shot:console:backend`（渲染后读 shadow DOM 断言这句话真的在面板上，截图 `docs/img/console-backend-cas.png`）。
 
 ## 5. 参考来源
 
@@ -287,3 +287,5 @@ await sync.syncOnce()
 ## 6. 日期
 
 创建 2026-12-01，最后更新 2026-12-02。
+
+

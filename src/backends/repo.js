@@ -3,7 +3,7 @@
 // 为什么在 Gist 之外还要它：Gist 写侧没有 compare-and-swap（实测 `If-Match` 回 400），
 // 双写只能靠租约 + 读回兜住，残余窗口是客观存在的（见 docs/M1-租约协议.md）。
 // Contents API 的 `sha` 是**真的前置条件**：文件已存在时不带 sha 回 422、带过期 sha 回 409。
-// 也就是说这一个后端把「双方都以为持有」的窗口从协议层挤掉了。
+// 也就是说这一个后端把「双方都以为持有」的窗口从协议层挤掉了：createSync 对 hasCas 后端直接不写 lease.json，互斥 = 写入自带的 baseSha，冲突当场 409 → 重读合并再写一次（最多 2 次重试）。
 //
 // 已知代价（都写进 docs/Git仓库后端-2026-12-02.md）：
 //   - 一次同步要 2 次请求/文件（读 + 写），Gist 是 1 次 PATCH 合批；小文件场景明显更贵；
@@ -231,3 +231,4 @@ export function createRepoBackend({
     },
   }
 }
+

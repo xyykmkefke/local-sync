@@ -156,7 +156,7 @@ const status = report.steps.find((s) => s.step === 'status') ?? {}
 const panel = report.steps.find((s) => s.step === '面板') ?? {}
 const backendLine = panel.backend ?? ''
 const files = report.remoteFiles ?? []
-const need = ['lease.json', 'sync.loro.b64']
+const need = ['sync.loro.b64']
 report.verdict = {
   connectedAsRepo: status.backend === 'repo',
   capabilityReported: status.hasCas === true,
@@ -164,6 +164,7 @@ report.verdict = {
   panelShowsCas: /CAS/.test(backendLine) && /写前校验/.test(backendLine),
   synced: syncedStep.status === 'synced',
   remoteHasSnapshot: need.every((n) => files.indexOf(n) >= 0),
+  noLeaseFile: files.indexOf('lease.json') < 0,
   cleanedAfterProbe: cleaned === true,
   noPageErrors: report.errors.length === 0,
   ok:
@@ -173,9 +174,11 @@ report.verdict = {
     /CAS/.test(backendLine) &&
     syncedStep.status === 'synced' &&
     need.every((n) => files.indexOf(n) >= 0) &&
+    files.indexOf('lease.json') < 0 &&
     cleaned === true &&
     report.errors.length === 0,
 }
 
 console.log(JSON.stringify(report, null, 2))
 if (!report.verdict.ok) process.exitCode = 1
+

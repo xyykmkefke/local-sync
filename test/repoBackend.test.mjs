@@ -78,7 +78,17 @@ function makeRepoApi({ prefix = '' } = {}) {
     return res(404, 'not found')
   }
 
-  return { files, calls, commits, fetchImpl, corruptNextWriteOnce() { corruptNextWrite = true } }
+  return {
+    files, calls, commits, fetchImpl,
+    corruptNextWriteOnce() { corruptNextWrite = true },
+    // 模拟「另一个设备在我读完之后、写之前先写成功」：直接改文件表，下一次带旧 sha 的 PUT 会 409
+    async concurrentWriteOnce(path, content) {
+      const sha = await shaOf(content)
+      files.set(path, { content, sha })
+      commits.push({ path, commit: 'c' + (++seq) })
+      return sha
+    },
+  }
 }
 
 const makeBackend = (api, extra = {}) =>
@@ -179,7 +189,7 @@ test('仓库后端：能承载快照层——两台设备经真 createSync 收�
   assert.ok(a.adapter.doc.getMap('ledger').get('from-a'))
   assert.ok(a.adapter.doc.getMap('ledger').get('from-b'))
   assert.ok(api.files.has('sync.loro.b64'), '快照落在仓库里')
-  assert.ok(api.files.has('lease.json'), '租约与快照在同一仓库')
+  assert.ok(!api.files.has('lease.json'), '有 CAS 的后端不写租约：互斥由写入自带的 baseSha 保证')
 })
 
 test('仓库后端：大快照走分片，manifest 最后写（非原子后端的提交点）', async () => {
@@ -192,8 +202,8 @@ test('仓库后端：大快照走分片，manifest 最后写（非原子后端�
   assert.equal(r.status, 'synced')
   assert.equal(r.mode, 'chunked')
   const puts = api.calls.filter((c) => c.method === 'PUT').map((c) => c.path)
-  // 租约在写入前后可能各出现一次（先占坑、再随快照提交、最后确认），所以只钉快照的先后：
-  // 所有分片 → manifest → 之后不再有任何快照写入
+  // 没有租约文件，只看快照写入的先后：
+  // 所有分片 → manifest（提交点）→ 之后不再有任何快照写入
   const lastPartAt = Math.max(...puts.map((p, i) => (p.includes('part-') ? i : -1)))
   const manifestAt = puts.lastIndexOf('sync.manifest.json')
   assert.ok(lastPartAt >= 0, '分片已写入')
@@ -202,7 +212,7 @@ test('仓库后端：大快照走分片，manifest 最后写（非原子后端�
     !puts.slice(manifestAt + 1).some((p) => p.includes('part-') || p === 'sync.manifest.json'),
     'manifest 之后不该再有快照写入（否则提交点不成立）',
   )
-  assert.equal(puts.at(-1), 'lease.json', '最后一步是租约确认')
+  assert.equal(puts.at(-1), 'sync.manifest.json', '最后一步是 manifest：它就是提交点')
   const back = await backend.read('sync.manifest.json')
   assert.equal(JSON.parse(back.content).chunkChars, 400)
 })
@@ -236,7 +246,7 @@ test('后端能力位：仓库后端声明 hasCas=true', () => {
   assert.equal(makeBackend(makeRepoApi()).hasCas, true)
 })
 
-test('仓库后端：一次同步的请求数（pass 缓存 + CAS 免确认）', async () => {
+test('仓库后端：一次同步的请求数（CAS 免租约：3 请求 / 1 commit）', async () => {
   const api = makeRepoApi()
   const backend = makeBackend(api)
   const sync = createSync({ adapter: createYjsAdapter(4), backend, owner: 'dev-count', confirmMs: 10, sleep: fastSleep })
@@ -245,20 +255,11 @@ test('仓库后端：一次同步的请求数（pass 缓存 + CAS 免确认）',
   const r = await sync.syncOnce()
   assert.equal(r.status, 'synced')
   const seq = api.calls.map((c) => `${c.method} ${c.path}`)
-  // 一次同步 6 个请求：3 读（租约 / manifest 404 / 单体快照）+ 3 写（租约 / 快照 / 提交并释放）
-  assert.deepEqual(seq, [
-    'GET lease.json',
-    'PUT lease.json',
-    'GET sync.manifest.json',
-    'GET sync.loro.b64',
-    'PUT sync.loro.b64',
-    'PUT lease.json',
-  ])
-  assert.equal(backend.stats.commits, 3, '一次同步 3 个 commit，不再是 4 个')
-  assert.equal(api.commits.length, 3)
-  const lastLease = JSON.parse(api.files.get('lease.json').content)
-  assert.equal(lastLease.owner, '', '提交那次就把租约释放掉，不再补一次释放写')
-  assert.equal(lastLease.expiresAt, 0)
+  // 互斥交给 baseSha：读 manifest（404）→ 读单体（404）→ 写快照，写完即成立，不需要租约、不需要读回确认
+  assert.deepEqual(seq, ['GET sync.manifest.json', 'GET sync.loro.b64', 'PUT sync.loro.b64'])
+  assert.equal(backend.stats.commits, 1, '一次同步只留 1 个 commit')
+  assert.equal(api.commits.length, 1)
+  assert.equal(api.files.size, 1, '仓库里只有快照文件，没有 lease.json')
 })
 test('快路径：本地没动、远端也没动 → 只读 2 次，不碰租约', async () => {
   const api = makeRepoApi()
@@ -273,7 +274,7 @@ test('快路径：本地没动、远端也没动 → 只读 2 次，不碰租约
   assert.equal(r.status, 'synced')
   assert.equal(r.fastPath, true)
   assert.deepEqual(seq, ['GET sync.manifest.json', 'GET sync.loro.b64'], '没有 PUT、没有租约读写')
-  assert.equal(backend.stats.puts, 3, '写入次数没有增加（首次同步的 3 次不变）')
+  assert.equal(backend.stats.puts, 1, '写入次数没有增加（首次同步只有快照这 1 次写）')
 })
 
 test('快路径：本地没动、远端有新东西 → 2 次读就拉下来，不写任何东西', async () => {
@@ -298,3 +299,37 @@ test('快路径：本地没动、远端有新东西 → 2 次读就拉下来，�
   assert.deepEqual(seq, ['GET sync.manifest.json', 'GET sync.loro.b64'])
   assert.equal(b.doc.getMap('ledger').get('k2').title, 'A 又改', '拉到了')
 })
+
+test('乐观并发：读完之后别人先写成功 → 409 自动重读合并再写，不丢双方改动', async () => {
+  const api = makeRepoApi()
+  const a = createYjsAdapter(10)
+  const b = createYjsAdapter(11)
+  // B 先拿到一份「别人已经写好的快照」：它还没同步过，只负责在 A 写之前抢先写一次
+  b.doc.getMap('ledger').set('other', { title: '别人的' })
+  b.commit()
+  const concurrent = Buffer.from(b.snapshot()).toString('base64')
+
+  a.doc.getMap('ledger').set('mine', { title: '我的' })
+  a.commit()
+  // A 读完远端（空）之后、写之前，B 写成功：在第一次 PUT 到达前注入一次「并发写入」
+  let armed = true
+  const wrapped = async (url, init = {}) => {
+    if (armed && (init.method ?? 'GET') === 'PUT') {
+      armed = false
+      await api.concurrentWriteOnce('sync.loro.b64', concurrent)
+    }
+    return api.fetchImpl(url, init)
+  }
+  const backendA = makeBackend(api, { fetchImpl: wrapped })
+  const sa = createSync({ adapter: a, backend: backendA, owner: 'occ-a', confirmMs: 10, sleep: fastSleep })
+  const r = await sa.syncOnce()
+  assert.equal(r.status, 'synced', '冲突不是失败：重试一次就成功')
+  assert.equal(r.changed, true)
+  assert.ok(a.doc.getMap('ledger').get('other'), '重试时把别人的改动合了进来')
+  assert.ok(a.doc.getMap('ledger').get('mine'), '自己的改动也没丢')
+  // 一次冲突 + 一次成功写
+  const puts = api.calls.filter((c) => c.method === 'PUT')
+  assert.equal(puts.length, 2, '第一次 PUT 撞 409，第二次才落地')
+})
+
+
