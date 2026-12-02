@@ -125,6 +125,10 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
+- **M3 收尾十九（续租 stop 的偶发窗口）：完成（2026-12-02）**
+  - 起因是 CI 上 `续租：stop() 之后彻底不再写 lease.json` 偶发翻红（同一个树前一次跑是绿的）：`stop()` 只清了 `setInterval`，**已经在飞的那次续租**仍可能落地一次写，断言「立刻记录写入数」就撞上了。
+  - 改法：`startAutoRenew().stop` 改成异步——置 `renewStopped`（定时器回调也会看它）、清定时器、`await` 进行中的续租；`createSync` 的 `finally` 由 `hb.stop()` 改为 `await hb.stop()`，保证释放租约前先没有续租在写。测试改为 `await hb.stop()` 后再记录写入数，语义从「stop 后不许有新写入」落到实现真能保证的那条。
+  - 验证：本地 `leaseRenew` 连跑 6 次 0 失败，`npm test` 连跑 3 次 127/127；CI（ubuntu / windows / pack）绿。
 - **M3 收尾十八（仓库后端能在界面上连：填表 → 真同步 → 面板写 CAS）：完成（2026-12-02）**
   - 缺口：README 讲「多写者换仓库」，但调试台的「后端」卡片只有「本地存储 / Gist」两个按钮，用户点不到仓库后端，只能自己写 Node 脚本。
   - 落地：侧栏加「用 Git 仓库」按钮与表单（owner / repo / 分支 / 快照目录 basePath / token），连接后照常 `buildSync`，侧栏名显示 `仓库 owner/repo`，日志写明「有 CAS / 无 CAS」；token 密码框、只存本机 localStorage，表单下方直说首次连接会写租约 + 快照、仓库会多出几个 commit、建议用只勾 Contents 权限的 fine-grained token。面板文案沿用能力位（`repo` → 「后端 Git 仓库 · CAS 写前校验」），请求数按收尾十七的新口径显示 6。
