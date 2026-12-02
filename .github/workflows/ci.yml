@@ -29,7 +29,9 @@ jobs:
       - run: npm ci
       - name: 公开前自检（真实 token / 私有 gist id / 本机绝对路径 / 私有目录）
         run: npm run scan:public
-      - name: 单测（含 vendor 一致性、SW 清单覆盖、公开面）
+      - name: 类型门禁（手写 d.ts 与 src 是否漂移、严格模式编译真实用法）
+        run: npm run types:check
+      - name: 单测（含 vendor 一致性、SW 清单覆盖、公开面、类型面）
         run: npm test
 
   pack:
@@ -48,4 +50,5 @@ jobs:
         run: npm run smoke:pack
       - name: 体积表（只记录，不做门禁）
         run: npm run measure:engine
+
 

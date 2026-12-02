@@ -59,18 +59,32 @@ npm run smoke:pack
 
 ## 4.0 怎么装进你自己的项目
 
-还没发到 npm（`private: true` 是有意的：版本号、LICENSE、发布流程都没定，不想让别人 `npm i local-sync` 装到同名包）。现在能用的三条路：
+**没有发到 npm，也不要 `npm i local-sync`**：registry 上的 [`local-sync`](https://www.npmjs.com/package/local-sync) 是别人的包（`levithomason/local-sync` 2.0.5，一个无关的浏览器本地存储库）。`package.json` 里的 `"private": true` 是有意的——挡住误发布，也提醒「这个名字在这里只作包内标识」。三条能用的路：
 
 ```bash
-npm i github:xyykmkefke/local-sync     # ① 直接指向仓库（私有仓，需要你本机的 git 凭据）
-npm pack && npm i ./local-sync-0.0.1.tgz   # ② 用本仓打出的 tarball
-npm i /path/to/local-sync              # ③ 本地路径（npm 建软链，会复用本仓库的 node_modules）
+npm i github:xyykmkefke/local-sync          # ① 直接指向仓库（已 public，匿名可装）
+npm pack && npm i ./local-sync-0.0.1.tgz    # ② 用本仓打出的 tarball
+npm i /path/to/local-sync                   # ③ 本地路径（npm 建软链，会复用本仓库的 node_modules）
 ```
+
+三条装的都是**同一个包内名 `local-sync`**，所以源码里的 `import ... from 'local-sync'` 照旧成立；区别只在于来源。真要发 npm 得先改名（比如 `local-sync-crdt`），那是另一次决定。
 
 ② 有实测：`npm run smoke:pack` 就是「`npm pack` → 空目录 `npm i` tarball → 只 `import 'local-sync'` → 两种引擎各跑一次文件后端往返」。③ 也在本机一个空项目里验过（同样只 import 包名，两种引擎各往返一次）。① 没在本机跑过，是按 npm 的 git 依赖语法写的。
 
-包里只有 `src` 与 `README.md`（**31 KB / 21 文件**）：4.2 MB 的 wasm、截图、`tools/` 都不进包，`test/public-surface.test.mjs` 盯着白名单别把内部件漏出去。
+包里只有 `src`、`types` 与 `README.md`（**50 KB / 38 文件**）：4.2 MB 的 wasm、截图、`tools/` 都不进包，`test/public-surface.test.mjs` 盯着白名单别把内部件漏出去。
 
+### 4.0a TypeScript
+
+类型声明是**手写的**（`types/index.d.ts` + 每个子路径一个薄文件），不是 `tsc --allowJs` 生成：那样参数全是 `any`，等于没写。每个 `exports` 子路径都带 `types`，所以子路径 import 在 TS 项目里也有类型：
+
+```ts
+import { createSync, type SyncResult } from 'local-sync'   // SyncResult = SyncOk | SyncBusy | SyncError | SyncSkipped
+import { createOutbox } from 'local-sync/outbox'
+```
+
+三道门盯着它别和 `src/` 漂开：① `npm run types:check`——`strict` 编译 `tools/types-smoke.ts`（一份真用法样例，不是空文件）；② `npm run smoke:pack` 的第 ⑥ 步——**装进临时项目之后**再用 tsc 编译一段 `import 'local-sync'`（仓库里 self-reference 和 `node_modules` 解析不是一条路）；③ `test/types-surface.test.mjs` 比对 `src/index.js` 的每个导出在 `.d.ts` 里都有同名声明，子路径只许转出根声明里存在的符号。
+
+一个如实标注的边界：`MemoryBackend` **不是** `SnapshotBackend`（它的 `read()` 不收文件名，只做单文件读写 + 写后校验），类型里没硬套接口，别把它直接喂给 `createSync`。声明也只是「够用」：`doc` 是 `unknown`（Loro/Yjs 的具体类型要靠各自的 `@types` 或包自带声明），没有比运行时更细。
 ## 4.1 接入示例（三行）
 
 ```js
@@ -86,7 +100,7 @@ await sync.syncOnce()                                                      // �
 
 上面这几行不是「照文档写的」，是**装进一个全新项目后真跑过的**：`npm run smoke:pack` 会 `npm pack` → 建临时目录 → `npm i` 那个 tarball → 只 `import 'local-sync'` 跑两种引擎的文件后端往返。第一次跑就抓出真问题：`LoroAdapter` 有 `doc.commit()`，而 `YjsAdapter` 的 `doc` 是 `Y.Doc`、没有这个方法，于是「换引擎」的代码在第二家上直接 `TypeError: A.doc.commit is not a function`。现在两个适配器都提供 `commit()`（Loro 真提交、Yjs 空实现），调用方不用分叉。
 
-包发布面：tarball **31 KB / 21 个文件**（`files` 白名单只有 `src` 与 `README.md`——4.2 MB wasm、截图、tools 都不进包），`exports` 映射覆盖 `local-sync`、`local-sync/doc/{loro,yjs}`、`local-sync/backends/{gist,file,memory,fake}`、`local-sync/{retry,tabs,deviceId,engine,migrate}`。这两件事各有单测盯着（`test/public-surface.test.mjs`），免得改了目录结构、装出去才发现 import 不到。
+包发布面：tarball **50 KB / 38 个文件**（`files` 白名单只有 `src`、`types` 与 `README.md`——4.2 MB wasm、截图、tools 都不进包），`exports` 映射覆盖 `local-sync`、`local-sync/doc/{loro,yjs}`、`local-sync/backends/{gist,repo,file,memory,fake}`、`local-sync/{retry,tabs,deviceId,engine,outbox,migrate}`，每个子路径都带 `types`。这两件事各有单测盯着（`test/public-surface.test.mjs`），免得改了目录结构、装出去才发现 import 不到。
 
 ⚠️ **`devicePeerId` 必须按设备唯一并持久化**：用 `getOrCreatePeerId()`（`src/deviceId.js`，落 `localStorage`，脏值/越界值自动重生成，storage 不可用时降级为不持久化并标 `persisted:false`）。Loro 的硬约束是「同一 peerId 不能在两处产生新操作」：写死 `peerId=1` 的 PWA，一旦某个设备离线先改再导入远端快照，就会抛 `Every op id should be unique. ID 0@1 has been used`；每次启动随机则会历史分叉。这条已固化为测试（`test/peerId.test.mjs`、`test/deviceId.test.mjs`）。
 
@@ -287,6 +301,9 @@ await sync.syncOnce()
 ## 6. 日期
 
 创建 2026-12-01，最后更新 2026-12-02。
+
+
+
 
 
 

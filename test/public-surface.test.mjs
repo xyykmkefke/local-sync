@@ -27,17 +27,24 @@ test('exports 映射与实际文件一致，且每个子路径都能解析', asy
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   assert.ok(pkg.exports, 'package.json 缺 exports（装进别的项目会 import 失败）')
   for (const [sub, target] of Object.entries(pkg.exports)) {
-    const file = path.join(ROOT, target)
-    assert.ok(fs.existsSync(file), `exports["${sub}"] → ${target} 不存在`)
+    // 根入口与子路径都是 { types, import, default }：JS 走 import，类型走 types
+    const entry = typeof target === 'string' ? { import: target } : target
+    const file = path.join(ROOT, entry.import)
+    assert.ok(fs.existsSync(file), `exports["${sub}"] → ${entry.import} 不存在`)
+    if (sub !== './package.json') {
+      assert.ok(entry.types, `exports["${sub}"] 缺 types：没 ts 声明的子路径在 TS 项目里是 any`)
+      assert.ok(fs.existsSync(path.join(ROOT, entry.types)), `exports["${sub}"] → ${entry.types} 不存在`)
+    }
   }
   // 根入口必须能真的 import 进来（而不是只有文件存在）。Windows 上动态 import 只认 file:// URL
-  const root = await import(pathToFileURL(path.join(ROOT, pkg.exports['.'])).href)
+  const rootEntry = typeof pkg.exports['.'] === 'string' ? pkg.exports['.'] : pkg.exports['.'].import
+  const root = await import(pathToFileURL(path.join(ROOT, rootEntry)).href)
   assert.equal(typeof root.createSync, 'function')
 })
 
-test('files 白名单只放 src 与 README（别把 4.2MB wasm 和截图塞进包里）', () => {
+test('files 白名单只放 src、types 与 README（别把 4.2MB wasm 和截图塞进包里）', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
-  assert.deepEqual(pkg.files.sort(), ['README.md', 'src'])
+  assert.deepEqual(pkg.files.sort(), ['README.md', 'src', 'types'])
   for (const banned of ['app', 'docs', 'tools', 'test', 'demo', 'node_modules']) {
     assert.ok(!pkg.files.includes(banned), `files 里不该有 ${banned}`)
   }
@@ -50,3 +57,4 @@ test('许可：根目录有 LICENSE，package.json 声明 MIT（LICENSE 会被 n
   assert.match(license, /MIT License/, 'LICENSE 正文要是 MIT')
   assert.match(license, /Copyright \(c\) 2026/, 'LICENSE 要写明年份与版权人')
 })
+
