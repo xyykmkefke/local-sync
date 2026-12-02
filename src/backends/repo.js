@@ -58,6 +58,12 @@ export function createRepoBackend({
   const prefix = basePath.replace(/^\/+|\/+$/g, '')
   const pathOf = (name) => (prefix ? `${prefix}/${name}` : name)
   const stats = { requests: 0, gets: 0, puts: 0, deletes: 0, commits: 0 }
+  // 一次同步（pass）内的读缓存：租约在 acquire / prepareCommit / release 各读一次，
+  // 同一个文件读三遍纯属浪费配额。pass 结束时整份丢掉，跨同步不共享。
+  let cache = null
+  const remember = (name, hit) => {
+    if (cache) cache.set(name, hit)
+  }
 
   async function request(path, { method = 'GET', body } = {}) {
     stats.requests++
@@ -95,10 +101,14 @@ export function createRepoBackend({
     return { data: await res.json().catch(() => null) }
   }
 
-  /** 读一个文件：返回 {content, sha, size}；不存在回 null */
-  async function read(name) {
+  /** 读一个文件：返回 {content, sha, size}；不存在回 null。fresh=true 绕过 pass 缓存 */
+  async function read(name, { fresh = false } = {}) {
+    if (!fresh && cache?.has(name)) return cache.get(name)
     const r = await request(`/repos/${owner}/${repo}/contents/${pathOf(name)}?ref=${encodeURIComponent(branch)}`)
-    if (r.notFound) return null
+    if (r.notFound) {
+      remember(name, null)
+      return null
+    }
     const f = r.data
     if (f?.encoding !== 'base64' || typeof f.content !== 'string') {
       // 超过 1MB 的文件 Contents API 不给 base64 正文（encoding 会是 none）
@@ -108,7 +118,9 @@ export function createRepoBackend({
       throw err
     }
     const content = decodeText(f.content)
-    return { content, sha: f.sha, size: f.size ?? content.length }
+    const hit = { content, sha: f.sha, size: f.size ?? content.length }
+    remember(name, hit)
+    return hit
   }
 
   /** 写一个文件：带 sha 就是 CAS；返回 {sha, commit} */
@@ -128,8 +140,11 @@ export function createRepoBackend({
       // 分片名带内容指纹，同一内容重写时文件已存在；此时没有 baseSha 会被判 422。
       // 内容一致说明「这版本来就写成了」，按幂等成功处理，而不是报冲突。
       if (e.code === 'VERSION_CONFLICT' && !baseSha) {
-        const cur = await read(name)
-        if (cur && cur.content === content) return { sha: cur.sha, commit: null, idempotent: true }
+        const cur = await read(name, { fresh: true }) // 刚撞 422，缓存可能已经过时
+        if (cur && cur.content === content) {
+          remember(name, cur)
+          return { sha: cur.sha, commit: null, idempotent: true }
+        }
       }
       throw e
     }
@@ -146,13 +161,15 @@ export function createRepoBackend({
       err.actual = echoed
       throw err
     }
+    // 写成功即更新 pass 缓存：同一次同步里后续的读（读回、续租）不必再发 GET
+    remember(name, { content, sha: echoed, size: content.length })
     return { sha: echoed, commit: r.data?.commit?.sha ?? null }
   }
 
   async function remove(names) {
     if (!names?.length) return
     for (const name of names) {
-      const cur = await read(name)
+      const cur = await read(name, { fresh: true }) // 删除必须拿远端当前 sha
       if (!cur) continue
       // 删除必须带 sha：文件已被别人改过就让它冲突，而不是无条件抹掉
       await request(`/repos/${owner}/${repo}/contents/${pathOf(name)}`, {
@@ -160,6 +177,7 @@ export function createRepoBackend({
         body: { message: `${commitMessage} 删除 ${name}`, sha: cur.sha, branch },
       })
       stats.commits++
+      if (cache) cache.delete(name)
     }
   }
 
@@ -186,6 +204,13 @@ export function createRepoBackend({
     limits: { maxChars: MAX_CHARS },
     read,
     write,
+    // pass 内读缓存：createSync 每次同步开始/结束各调一次
+    beginPass() {
+      cache = new Map()
+    },
+    endPass() {
+      cache = null
+    },
     async writeMany(entries) {
       if (!entries?.length) return {}
       const out = {}

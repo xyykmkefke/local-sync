@@ -110,12 +110,12 @@
   - 起因是两件事撞在一起：README 从第一天就写「Gist / Git 仓库 / 本地文件」，但仓库里只有 Gist、文件、内存三个后端，**「仓库」一直是空话**；同时 Gist 写侧无 CAS（`If-Match` 实测 400），双写只能靠租约 + 读回，残余窗口写在 M1 文档里「客观存在」。
   - 新增 `src/backends/repo.js`（`createRepoBackend`，GitHub Contents API）：`read` / `write` / `writeMany`（顺序写）/ `remove` / `list`，带 `basePath` 子目录、`fetchImpl`/`apiBase` 可注入；导出 `local-sync/backends/repo` 与包根符号。
   - 关键语义**不是读文档定的**，是 `npm run probe:repo` 在真实临时仓库上跑出来的：文件已存在却不带 `sha` → **422 `VERSION_CONFLICT`**；带过期 `sha` → **409 `VERSION_CONFLICT`**；冲突后远端仍是对方那版（`probe-v2` 没被覆盖）；两台设备经真 `createSync` 双向收敛、`state()` 一致。也就是说这个后端把「双方都以为持有」从协议层挤掉了，不再靠事后读回发现。
-  - 代价如实记：一次同步 **9 个请求**（6 GET + 3 PUT，含租约读写与读回；累计两轮 18），是 Gist 的 3–4 倍；每文件一个 commit → `atomicMultiWrite: false`，快照层自动走「分片逐个写、manifest 最后写当提交点」；Contents API 单文件硬顶 1MB，后端在 700k 字符处先报 `REPO_CHUNK_TOO_BIG`，不让 GitHub 静默失败。
+  - 代价如实记：一次同步 **9 个请求**（6 GET + 3 PUT，含租约读写与读回；累计两轮 18）——收尾十七已实测降到 6（两轮 11），见下；每文件一个 commit → `atomicMultiWrite: false`，快照层自动走「分片逐个写、manifest 最后写当提交点」；Contents API 单文件硬顶 1MB，后端在 700k 字符处先报 `REPO_CHUNK_TOO_BIG`，不让 GitHub 静默失败。
   - 两个必要的实现细节：分片名带内容指纹，同一内容重写时文件已存在、不带 sha 会被判 422 → 读回比对一致就按幂等成功（否则 manifest 之前那次写会假冲突）；删除先 GET 拿当前 sha 再带 sha DELETE，不会无条件抹掉别人的版本。
   - 验收：`test/repoBackend.test.mjs` 8 项（假 Contents API 验 409/422/幂等/删除/超大拦截 + 真 `createSync` 两设备收敛 + 分片提交点顺序），测试 111 → **120 项全过**；真仓库探针 `probe:repo` 的 `verdict.ok = true` 且临时仓库已删。文档新增 `docs/Git仓库后端-2026-12-02.md`，README 加 §4.7（含取舍表：Gist 省请求、仓库给 CAS），门禁 G9 改口径。
 - **M3 收尾十五（仓库后端补写后校验：用 git blob sha 当凭据，零额外请求）：完成（2026-12-02）**
   - 缺口：Gist 后端的「写后读回」是靠 PATCH 响应回显做的，仓库后端当时只看了 HTTP 200 和返回的 `content.sha`——等于「服务器说写好了就算写好」。G3 门禁在它身上是空的。
-  - 改法：Contents API 回的 `content.sha` 是 **git blob 的 SHA-1**（`sha1("blob <字节数>\0" + 内容)`）。后端导出 `gitBlobSha()`（WebCrypto 算，不引依赖），每次写入后用本地内容算一遍比对，不一致抛 `READBACK_MISMATCH` 并带 `expected` / `actual`。**不额外发 GET**，所以请求数仍是 9。
+  - 改法：Contents API 回的 `content.sha` 是 **git blob 的 SHA-1**（`sha1("blob <字节数>\0" + 内容)`）。后端导出 `gitBlobSha()`（WebCrypto 算，不引依赖），每次写入后用本地内容算一遍比对，不一致抛 `READBACK_MISMATCH` 并带 `expected` / `actual`。**不额外发 GET**，所以当时请求数仍是 9（收尾十七后整体是 6）。
   - 两道裁判：单测里拿真 `git hash-object --stdin` 当 oracle（含中文与 emoji、5000 字符长文三种样本）；假服务端故意回一个错 sha 时断言抛错。真仓库探针也加了这一条：首次写入返回 `dd7d2cd3c20587a62aed0d8ac8d45e29739a7935`，与本地算的一致（`blobShaMatches: true`）。
   - 一个诚实的行为细节：校验失败时远端其实**已经写进去了**（只是报的指纹不对），所以重试要先读当前 sha 再写——这条也进了单测，避免把「校验失败」误当成「数据没了」。
   - 测试 120 → **122 项全过**；`probe:repo` 的 `verdict.ok = true`（含 `blobShaMatches`）且临时仓库已删；门禁 G3 补上仓库后端这一路。
@@ -125,6 +125,12 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
+- **M3 收尾十七（仓库后端请求数 9 → 6，顺手把 commit 从 4 降到 3）：完成（2026-12-02）**
+  - 三个 9 里面有 3 个是重复劳动，逐个删：① 后端加 pass 内读缓存（`beginPass`/`endPass`，`read(name,{fresh})` 可绕过，`write`/`remove` 成功后更新），租约在 `acquire`/`prepareCommit` 各读一次同一份 `lease.json` → 合并成 1 次 GET；② `hasCas` 后端跳过 `acquire()` 的「等 `confirmMs` 再读回」——CAS 写入本身带 `baseSha`，抢输的一方当场 409，不存在「两边都以为拿到」，省 1 GET + 200ms；③ 释放并进提交那次写（`prepareCommit(sha,{releaseAfter:true})` 直接写「已释放」的租约），省 1 PUT 且少 1 个 commit；④ 单文件路径只在「上一版是分片」时才清理目录，省 1 次目录 GET（单→单是原地覆盖，没有可删的东西）。
+  - 正确性没放宽：非 CAS 后端仍然写后读回确认（`test/lease.test.mjs` 加了反向用例钉死「这条不能顺手删」）；确认类读取（CAS 后读回、删除前取 sha）显式 `fresh:true` 不吃缓存；提交失败时 `markHeld` 不执行，`finally` 里的释放照旧补上。
+  - 验收：`test/repoBackend.test.mjs` 直接断言请求序列 `GET lease → PUT lease → GET manifest(404) → GET 单文件 → PUT 单文件 → PUT lease` 与 `stats.commits = 3`；真仓库 `probe:repo` 首次写 6、无变更再同步 5，**两轮累计 11（原 18）**，`verdict.ok = true`、blob sha 仍一致、临时仓库已删。测试 124 → **127 项全过**。
+  - 口径同步：README §4.7 / §4.8、`docs/Git仓库后端-2026-12-02.md` §3/§4/§5.1/§6 全部改成实测数字；顺带纠掉 README §4.8 里 Gist「2–3 请求」这句与 M1 实测（4–5）打架的旧话。
+  - 没做的：无变更同步仍要 5 步（读租约、占位、读 manifest、读快照、释放），已记在 §5.1「还能再压」；要 1 commit 就得换 Git Trees/Commits API。
 - **M3 收尾七（文档口径统一）：完成（2026-12-02）**
   - `docs/M0-验证结果.md` 加 §6「2026-12-02 复核」，把被后文推翻或补强的五条列成对照表（wasm「必须接受」→ Yjs 路径 0 次 wasm 请求；raw 未测 → 定位到 HTTP/2；500 条倍率 → 换语料倍率会变；并发未验证 → 顺序接力绿/严格并发仍只退避；发布面没想过 → `smoke:pack` 已跑）。
   - 纠正一处我先前写得过满的因果：M2 里「1.4MB raw 被对端掐断（`UND_ERR_SOCKET`）」与 M3 的「浏览器 HTTP/2 卡死」**是两个不同现象**，不能断言同因；能确定的只是「本机到该 CDN 的大响应不稳定，curl 却是 0.98s」。
@@ -132,7 +138,7 @@
 
 ## 阻塞项 / 待决
 
-1. **双写丢库（Gist 侧已由租约兜住，残余窗口已知；仓库后端已把这个窗口去掉）**：Gist 写侧无 CAS（实测 `If-Match` 返回 400）。单写者租约 + 写后读回把「双方都以为持有」的窗口压到极小，但**在 Gist 上仍客观存在**（`test/lease.test.mjs` 有专门用例断言该窗口）。2026-12-02 收尾十四新增仓库后端（Contents API 的 `sha` 是真前置条件，409/422 实测），**多写者场景可以换后端直接拿 CAS**，代价是请求数约 3–4 倍（见 `docs/Git仓库后端-2026-12-02.md`）。**默认后端已定（收尾十六）：不按写者数量自动切**，默认仍是 Gist；把 `hasCas` 能力位交给调用方，面板写明「租约（无 CAS）」，README §4.8 给固定判据表。自动切换被否的理由是它不可验证且换后端等于换数据落点。
+1. **双写丢库（Gist 侧已由租约兜住，残余窗口已知；仓库后端已把这个窗口去掉）**：Gist 写侧无 CAS（实测 `If-Match` 返回 400）。单写者租约 + 写后读回把「双方都以为持有」的窗口压到极小，但**在 Gist 上仍客观存在**（`test/lease.test.mjs` 有专门用例断言该窗口）。2026-12-02 收尾十四新增仓库后端（Contents API 的 `sha` 是真前置条件，409/422 实测），**多写者场景可以换后端直接拿 CAS**，代价是请求数多一点（当时 9 vs Gist 5；收尾十七后 6 vs 5，见 `docs/Git仓库后端-2026-12-02.md`）。**默认后端已定（收尾十六）：不按写者数量自动切**，默认仍是 Gist；把 `hasCas` 能力位交给调用方，面板写明「租约（无 CAS）」，README §4.8 给固定判据表。自动切换被否的理由是它不可验证且换后端等于换数据落点。
 2. **wasm 4 MB：默认已切到 Yjs（2026-12-02 收尾十）**。库层 `src/doc/yjs.js` 与 Loro 跑同一套契约测试，应用层默认就是 Yjs：不带参数打开 `engine === 'yjs'`、`wasmRequests: 0`；`?engine=loro` 或点标签才加载 4.2MB wasm。**体积旧结论已更正**（收尾八）：真实语料下两家基本持平、高熵时 Yjs 更小，所以「用体积换 wasm」不成立，选型按场景走。**老数据不丢**：本地已有 Loro 快照时仍解析成 Loro（`resolveEngineName` 第三档），浏览器探针 `probe:engine` 逐场景验过。剩下没做的只是「按内容类型自动选」——那需要知道内容类型，演示台不知道，暂不做。
 3. **≥1MB 分片：已解决（M2）**。快照超过 `chunkChars` 自动切片 + manifest 提交点，默认 300k 字符把每个远端文件压在截断线下；截断线以上的历史文件走 `raw_url`，失败时报 `RAW_FETCH_FAILED`。剩下的是 raw 本身的网络可靠性（1.4MB 实测被对端掐断），不是协议问题。**2026-12-02 补充**：浏览器侧 raw 的障碍查清是 HTTP/2 大响应在本机会挂，不是 CORS；策略定成「默认分片、raw 只当历史兜底」。
 4. **范围守线**：只做 Git/Gist/文件后端；WS 传输层已被 Loro Protocol / y-websocket 覆盖，超出即拒。

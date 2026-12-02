@@ -113,7 +113,7 @@ export function createSync({
           err.reason = lost.reason
           throw err
         }
-        const prep = await lease.prepareCommit(sha)
+        const prep = await lease.prepareCommit(sha, { releaseAfter: true })
         if (!prep.ok) {
           status.phase = 'busy'
           status.busySkips++

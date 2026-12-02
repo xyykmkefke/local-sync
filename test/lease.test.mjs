@@ -115,3 +115,35 @@ test('租约：写后读回能发现被别人顶掉', async () => {
   assert.equal(got.holder, 'device-x')
 })
 
+
+test('租约：有 CAS 的后端不再「等一会儿再读回」，少一次 GET、少 confirmMs 的等待', async () => {
+  const sleeps = []
+  const slowSleep = (ms) => { sleeps.push(ms); return new Promise((r) => setTimeout(r, Math.min(ms, 1))) }
+  let reads = 0
+  const store = new Map()
+  const backend = {
+    hasCas: true,
+    async read(name) { reads++; const v = store.get(name); return v ? { content: v.content, sha: v.sha } : null },
+    async write(name, content, { baseSha = null } = {}) {
+      const cur = store.get(name)
+      if ((cur?.sha ?? null) !== (baseSha ?? null)) { const e = new Error('conflict'); e.code = 'VERSION_CONFLICT'; throw e }
+      const sha = `sha-${content.length}-${Date.now()}`
+      store.set(name, { content, sha })
+      return { sha }
+    },
+  }
+  const lease = createLease({ backend, owner: 'cas-dev', confirmMs: 250, sleep: slowSleep })
+  const got = await lease.acquire()
+  assert.equal(got.ok, true)
+  assert.equal(got.confirmedByCas, true, 'CAS 后端靠写入本身确认，不再读回')
+  assert.equal(reads, 1, '只读一次（拿 baseSha），confirm 那次读被省掉')
+  assert.deepEqual(sleeps, [], '也不该有 confirmMs 的等待')
+})
+
+test('租约：非 CAS 后端仍然读回确认（这条不能顺手删）', async () => {
+  const backend = createFakeBackend()
+  const lease = createLease({ backend, owner: 'nocas-dev', confirmMs: 10, sleep: fastSleep })
+  const got = await lease.acquire()
+  assert.equal(got.ok, true)
+  assert.equal(got.confirmedByCas, undefined)
+})
