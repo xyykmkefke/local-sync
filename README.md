@@ -1,14 +1,16 @@
 # local-sync
 
-[![ci](https://github.com/xyykmkefke/local-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/xyykmkefke/local-sync/actions/workflows/ci.yml)
+[![ci](https://github.com/xyykmkefke/local-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/xyykmkefke/local-sync/actions/workflows/ci.yml) [![pages](https://github.com/xyykmkefke/local-sync/actions/workflows/pages.yml/badge.svg)](https://github.com/xyykmkefke/local-sync/actions/workflows/pages.yml) [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](package.json)
 
 ## 1. 用途
 
 把 Yjs / Loro 文档同步到**用户自己的** GitHub Gist、Git 仓库或本地文件，不需要自建服务器、不需要第三方账号、不造 CRDT 算法。一句话：给本地优先 PWA 补上「让 CRDT 真正跑在用户自己存储上」的那一层。
 
+**在线调试台**：<https://xyykmkefke.github.io/local-sync/app/>（GitHub Pages，只有 app/ 与 src/；纯前端、无后端，填的 Gist / 仓库 token 只存在你自己的浏览器里）。本地怎么起见 §4.4。
+
 ## 2. 状态
 
-**进行中 · M0/M1/M2/M3 已落地**（2026-12-01，2026-12-02 收尾）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
+**进行中 · M0/M1/M2/M3 已落地**（2026-12-01，2026-12-03 收尾）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
 
 这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：130 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。仓库已于 2026-12-02 转为 **public**：匿名 `git clone` 与 raw README（200）都验过，历史里的 token/私有 gist 引用也逐棵提交扫过（只剩占位符与测试夹具）。
 
@@ -301,6 +303,8 @@ await sync.syncOnce()
 ## 6. 日期
 
 创建 2026-12-01，最后更新 2026-12-02。
+
+
 
 
 

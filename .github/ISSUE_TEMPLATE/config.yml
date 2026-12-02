@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞（私密报告）
+    url: https://github.com/xyykmkefke/local-sync/security/advisories/new
+    about: 不要开公开 issue；token 泄露、覆盖写入、XSS 等走这里。
+  - name: 怎么装 / 怎么接
+    url: https://github.com/xyykmkefke/local-sync#40-怎么装进你自己的项目
+    about: 安装三条路、包名撞车说明、接入示例都在 README。

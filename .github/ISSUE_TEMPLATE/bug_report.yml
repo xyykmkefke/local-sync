@@ -1,0 +1,63 @@
+name: Bug 报告
+description: 同步结果不对、连接不上、界面状态与事实不符
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先确认这几件事，能省一轮来回：
+        - **不要贴 token / gist id / 真实仓库地址**。截图先把 token 框打码。
+        - 如果是「同步说成功但别人看不到」，请在描述里写明 `syncOnce()` 返回的 `status`（`synced` / `busy` / `error`）与 `error.code`。
+        - 安全问题不要开公开 issue，走 `SECURITY.md` 里的私密报告。
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 期望 vs 实际，尽量贴返回对象（status / code / bytes / requests）
+      placeholder: |
+        期望：B 设备拉到 A 的新条目
+        实际：B 返回 synced，但 map 里只有旧条目
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 命令或界面点击顺序；能缩成三行最好
+      placeholder: |
+        1. npm run app
+        2. 选「本地存储」，加一条
+        3. 点同步，返回 ...
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: 后端
+      options:
+        - Git 仓库（CAS）
+        - Gist
+        - 本地文件
+        - 浏览器本地存储
+        - 假后端 / 内存（测试里）
+        - 不确定
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      description: Node 版本、浏览器、系统；界面问题附截图（打码）
+      placeholder: Node 22.23.2 / Edge 142 / Windows 11
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 已自查
+      options:
+        - label: 用 `git rev-parse HEAD` 确认过版本，且更新到最新 master
+        - label: "npm test 在本机是通过的（改了代码或跑的是自己的分支才需要）"
+        - label: 贴出的日志/截图里没有 token、gist id、本机绝对路径
+
