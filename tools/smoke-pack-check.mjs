@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import * as api from 'local-sync'
 
@@ -86,6 +87,43 @@ assert.notEqual(api.docKeyFor('loro'), api.docKeyFor('yjs'))
 assert.notEqual(api.cloudPrefixFor('loro'), api.cloudPrefixFor('yjs'))
 assert.equal(api.engineSpec('yjs').needsWasm, false)
 ok('引擎 key 隔离', { loro: api.docKeyFor('loro'), yjs: api.docKeyFor('yjs') })
+
+// ⑥ 类型面：装上之后 exports.types 指向的文件必须真在包里，且 tsc 能照它编译一段真实用法
+const pkgDir = path.join(process.cwd(), 'node_modules', 'local-sync')
+const installed = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'))
+assert.equal(typeof installed.types, 'string', 'package.json 缺顶层 types')
+const dangling = []
+for (const [subpath, target] of Object.entries(installed.exports)) {
+  if (subpath === './package.json') continue
+  assert.equal(typeof target, 'object', `${subpath} 的 exports 应该是 {types, import, default}`)
+  for (const rel of [target.types, target.import]) {
+    if (!fs.existsSync(path.join(pkgDir, rel))) dangling.push(`${subpath} → ${rel}`)
+  }
+}
+assert.deepEqual(dangling, [], `exports 指向的文件在包里不存在：${dangling.join('，')}`)
+
+const tsc = process.env.LS_TSC
+assert.ok(tsc && fs.existsSync(tsc), '没拿到本仓库的 tsc 路径（LS_TSC）')
+fs.writeFileSync(path.join(process.cwd(), 'type-probe.ts'), [
+  "import { createSync, createYjsAdapter, createFileBackend, createRepoBackend, shouldRetry, nextDelayMs } from 'local-sync'",
+  "import { createTabLink } from 'local-sync/tabs'",
+  "import type { SyncResult } from 'local-sync'",
+  'async function main() {',
+  '  const sync = createSync({ adapter: createYjsAdapter(7), backend: createFileBackend({ dir: "./snap" }), owner: "me" })',
+  '  const r: SyncResult = await sync.syncOnce()',
+  '  if (r.status === "synced") console.log(r.bytes, r.sha)',
+  '  else if (r.status === "error") console.error(r.error.message)',
+  '  sync.start({ intervalMs: 60_000, onResult: (x) => console.log(x.status) })',
+  '  const repo = createRepoBackend({ owner: "o", repo: "r", token: "t" })',
+  '  console.log(repo.hasCas, createTabLink({ channelName: "t" }).peers(), shouldRetry(r), nextDelayMs(r, 0))',
+  '}',
+  'void main()',
+  '',
+].join('\n'))
+const tscRun = spawnSync(process.execPath, [tsc, '--noEmit', '--strict', '--target', 'es2022', '--module', 'nodenext',
+  '--moduleResolution', 'nodenext', '--lib', 'es2022,dom', '--skipLibCheck', 'type-probe.ts'], { encoding: 'utf8' })
+assert.equal(tscRun.status, 0, `tsc 按装上的包编译失败：\n${tscRun.stdout}\n${tscRun.stderr}`)
+ok('类型面', { 顶层types: installed.types, 子路径: Object.keys(installed.exports).length, tsc: '0 error' })
 
 fs.rmSync(base, { recursive: true, force: true })
 console.log(`SMOKE_RESULT ${JSON.stringify({ ok: true, steps: steps.length })}`)

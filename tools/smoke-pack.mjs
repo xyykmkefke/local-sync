@@ -14,9 +14,9 @@ const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 
 // Windows 上 npm 是 .cmd，必须走 shell；而路径里带空格（本仓库就在 "git sample" 下），
 // 走 shell 时参数要自己加引号，否则 tar 会把路径按空格截断。
-function run(cmd, args, cwd, { shell = false } = {}) {
+function run(cmd, args, cwd, { shell = false, env } = {}) {
   const safe = shell ? args.map((a) => (a.includes(' ') ? `"${a}"` : a)) : args
-  const r = spawnSync(cmd, safe, { cwd, encoding: 'utf8', shell })
+  const r = spawnSync(cmd, safe, { cwd, encoding: 'utf8', shell, env: env ?? process.env })
   if (r.status !== 0) throw new Error(`${cmd} ${safe.join(' ')} 失败：\n${r.stdout}\n${r.stderr}`)
   return r.stdout.trim()
 }
@@ -40,7 +40,12 @@ try {
   const installed = fs.readdirSync(path.join(tmp, 'node_modules')).filter((n) => !n.startsWith('.'))
   const check = path.join(ROOT, 'tools', 'smoke-pack-check.mjs')
   fs.copyFileSync(check, path.join(tmp, 'check.mjs'))
-  const stdout = run(process.execPath, ['check.mjs'], tmp)
+  // 类型面要拿「本仓库这份 tsc」去编译「临时项目里装上的包」，两边都得是真的：
+  // 仓库里自己 import 'local-sync' 走的是 self-reference，和 node_modules 解析不是一条路。
+  const stdout = run(process.execPath, ['check.mjs'], tmp, {
+    shell: false,
+    env: { ...process.env, LS_TSC: path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc') },
+  })
   result = { ok: stdout.includes('SMOKE_RESULT {"ok":true'), installed, stdout }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true })

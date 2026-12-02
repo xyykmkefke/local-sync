@@ -1,6 +1,6 @@
 - 状态:进行中
 - 创建日期:2026-12-01
-- 最后更新:2026-12-02
+- 最后更新:2026-12-03
 - 一句话说明:把 Loro/Yjs 文档同步到用户自有 Gist/Git/文件的后端层，不依赖自建服务器。
 - 归档原因(仅已归档时填):—
 
@@ -125,6 +125,13 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
+- **M3 收尾二十三（类型面：手写 .d.ts + 装进项目后真编译）：完成（2026-12-03）**
+  - 缺口：全仓没有一处 `.d.ts`，任何 TS 项目 `import 'local-sync'` 拿到的都是 `any`——比缺字段更糟，因为它是静默的。
+  - 做法：`types/index.d.ts` **手写**（不是 `tsc --allowJs --declaration`：自动生成的参数全 `any`，等于没写），对着 `src/` 的真实返回形状抄：`createSync`/`SyncHandle`/`SyncStatus`/`SnapshotBackend`/`DocAdapter`/三后端 options/`Outbox`/`TabLink`/`RetryResultLike`/`PeerIdResult`/`LedgerItem`；再给 13 个子路径各一个薄 `.d.ts` 只做 `export {} / export type {}` 转出。`package.json` 的 15 个 `exports` 子路径从 `"./src/..."` 改写成 `{ types, import, default }`，加顶层 `types`，`files` 加 `types`。
+  - 门禁三道：① `npm run types:check`（`tsconfig.types.json`，`strict` + `NodeNext` + `noEmit`，编译 `tools/types-smoke.ts` 这份真用法样例）；② `smoke:pack` 新增第 ⑥ 步——`npm pack` 装进临时项目后，用**本仓库的 tsc** 编译临时目录里 `import 'local-sync'` 的样例，并核对包里每个 `exports` 指向的 `types`/`import` 文件真的存在（仓库内 self-reference 与 `node_modules` 解析不是一条路，这一步才证明「别人装得进」）；③ `test/types-surface.test.mjs` 4 项——运行时导出名 vs 声明名、子路径只转出根声明里存在的符号、tsconfig 必须 strict、CI 里有 `types:check` 步骤。
+  - 结果：`tsc` 0 error，`smoke:pack` 由 6 步变 **7 步**（`类型面: {"顶层types":"./types/index.d.ts","子路径":15,"tsc":"0 error"}`），全量 **130 → 134 项**全过；tarball **49.3 KB / 38 文件**（原 31 KB / 21）。`typescript@5.6` 只是 devDependency，运行时不依赖 TS。
+  - 踩到一个真坑：样例最初放 `test/types-smoke.ts`，`node --test` 会把 `test/` 下**所有文件**当测试执行，那份样例里有 `sync.start({intervalMs:60000})`，跑测直接挂住不退出（本机两次 10 分钟超时）。移到 `tools/` 并写清原因。`npx tsc` 报的三个错也都修在声明里：`peerId` 允许 `bigint`（Loro）、`RetryResultLike.error` 收 `Error`（`SyncResult` 要能直接喂给 `shouldRetry`）、`MemoryBackend` 不再硬套 `SnapshotBackend` 接口。
+  - 边界：声明只写「够用」——`doc` 仍是 `unknown`，泛型只到 `TDoc`；手写必然可能与实现漂移，靠第 ③ 道名字比对兜住新增/改名，形状对不对只能靠样例覆盖（样例覆盖了 syncOnce 分支收窄、start、三后端构造、tabs、retry、outbox）。
 - **M3 收尾二十二（仓库转 public）：完成（2026-12-02）**
   - 用户拍板转公开。转之前把**历史**也扫了一遍（不只工作区）：45 个提交逐棵树 `git grep` token 前缀（`ghp_` / `github_pat_` / `gho_` / `ghs_`）与家目录绝对路径，命中的只有占位符和测试夹具（`app/index.html` 的 `ghp_…` 输入框提示、`test/scan-public.test.mjs` 里合成的假 token），没有真 token；历史里的 gist 引用全是模板（`gist.github.com/$gid`、`api.github.com/gists/${gistId}`），没有真 id。
   - 唯一可能带 token 的旧截图也查了：`docs/img/console-repo-cas.png` 的首版（`c8f1d61`）导出到临时目录看图确认，token 框是掩码点，不是明文。
@@ -193,6 +200,9 @@
 ## 范围变更记录
 
 - 2026-12-01：立项依据纠偏（「Loro 官方称网络层/持久化层为社区空白」查无原文），切口收窄为「用户自有 Git/Gist 当后端」。详见 `docs/M0-验证结果.md` 的复核对照表。
+
+
+
 
 
 
