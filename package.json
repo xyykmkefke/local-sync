@@ -60,6 +60,7 @@
     "probe:engine": "node tools/probe-default-engine.mjs",
     "shot:console:queue": "node tools/shot-console-offline-queue.mjs",
     "shot:console:quota": "node tools/shot-console-quota.mjs",
+    "shot:console:backend": "node tools/shot-console-backend.mjs",
     "scan:public": "node tools/scan-public.mjs",
     "probe:repo": "node tools/repo-probe.mjs"
   },

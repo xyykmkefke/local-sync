@@ -10,6 +10,8 @@ export function createFileBackend({ dir } = {}) {
   return {
     kind: 'file',
     dir,
+    // 「先校验 baseSha 再写」是检查后写，不是原子的：两个进程仍可能同时通过检查
+    hasCas: false,
     async read(name) {
       try {
         const content = await fs.readFile(file(name), 'utf8')

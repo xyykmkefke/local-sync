@@ -6,6 +6,8 @@ export class MemoryBackend {
   #content = null
   #sha = null
   history = []
+  // 单文件、检查与写在同一个同步段里完成，不存在中间窗口
+  hasCas = true
 
   /** 读取当前快照，返回 {content, sha}；空后端返回 null */
   async read() {

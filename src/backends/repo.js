@@ -179,6 +179,8 @@ export function createRepoBackend({
     repo,
     branch,
     stats,
+    // Contents API 的 sha 是真前置条件：写前声明 base sha，对不上直接 409/422
+    hasCas: true,
     // 每个文件一个 commit，做不到「一次多文件原子提交」——快照层会走「manifest 最后写」的路径
     atomicMultiWrite: false,
     limits: { maxChars: MAX_CHARS },

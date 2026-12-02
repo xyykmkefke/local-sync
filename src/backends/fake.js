@@ -23,6 +23,8 @@ export function createFakeBackend({ latencyMs = 0, honorBaseSha = false, atomicM
   return {
     kind: 'fake',
     atomicMultiWrite,
+    // 只有开启 honorBaseSha 时才真的会拒绝过期写入；默认与 Gist 语义一致（后写覆盖）
+    hasCas: honorBaseSha,
     writes,
     writeManyCalls,
     async read(name) {

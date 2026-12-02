@@ -44,6 +44,9 @@ export function createSync({
     // 但 status 上留一个位置，状态面板才能显示「离线期间积了几条」。
     pending: 0,
     pendingSince: null,
+    // 后端能力位：状态面板用它把「这个后端有没有 CAS」说清楚，而不是让用户去翻文档
+    backend: backend.kind ?? 'unknown',
+    hasCas: !!backend.hasCas,
   }
   let timer = null
   let running = false

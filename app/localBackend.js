@@ -11,6 +11,8 @@ export function createLocalStorageBackend({ prefix = 'local-sync:file:', storage
   const api = {
     kind: 'localStorage',
     atomicMultiWrite: false, // 逐键写，不是原子的 → 走 manifest 提交点那套
+    // 两个标签页各自「读 → 比 sha → 写」，中间没有锁；localStorage 本身不提供 CAS
+    hasCas: false,
     async read(name) {
       const hit = readRaw(name)
       return hit ? { content: hit.content, sha: hit.sha } : null

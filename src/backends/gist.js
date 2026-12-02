@@ -177,6 +177,8 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
   return {
     kind: 'gist',
     gistId,
+    // 写侧没有 compare-and-swap（If-Match 实测 400）——双写只能靠租约 + 读回
+    hasCas: false,
     stats,
     // 探针实测（tools/gist-atomic-probe.mjs）：一次 PATCH 写多文件只产生 1 个 revision，
     // 4 类校验失败全部零副作用（文件未变、revision 未增）。据此允许分片与 manifest 合并提交。
