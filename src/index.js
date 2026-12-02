@@ -17,8 +17,9 @@ export { createSync } from './createSync.js'
 export { LoroAdapter, createLoroAdapter, randomPeerId } from './doc/loro.js'
 export { YjsAdapter, createYjsAdapter, randomYjsPeerId } from './doc/yjs.js'
 
-// 后端：用户自己的 Gist / 本地文件 / 内存（测试与演示）
+// 后端：用户自己的 Gist / Git 仓库 / 本地文件 / 内存（测试与演示）
 export { createGistBackend } from './backends/gist.js'
+export { createRepoBackend } from './backends/repo.js'
 export { createFileBackend } from './backends/file.js'
 export { MemoryBackend } from './backends/memory.js'
 export { createFakeBackend } from './backends/fake.js'

@@ -103,9 +103,16 @@
 - **M3 收尾十三（公开前自检：别把自己的账号和死人路径一起公开）：完成（2026-12-02）**
   - 起因：这仓库的验证大量依赖本机（截图、`gh` 登录态、私有参考目录），写下来必然把「只对本机成立」的东西留在文档里。首跑扫描器就抓到 **9 处**：4 处指向工作区私有参考目录的死链（README §5、STATUS、M0、`tools/gist/README.md`）、1 处私有 gist id 明文（M2）、3 个探针脚本里写死本机家目录绝对路径（`C:\Users\…` 开头那种）——公开后别人 clone 下来直接跑不了。
   - 改法：新增 `tools/scan-public.mjs`（`npm run scan:public`）——只扫 `git ls-files` 的文本文件，四条规则（真实 token / 32 位 gist id / 家目录绝对路径 / 私有参考目录死链），每条都带 `why` 与 `fix` 一起打印，命中即非 0 退出；`tools/scan-public.mjs` 与测试文件自身放行（它们必须写样本）。修法不是加豁免，是把内容换掉：README §5 改成只列 `docs/` 里的文档、gist id 脱敏成 `b9c2…727a`、三个 `.ps1` 探针改成 `$PSScriptRoot` 相对路径并把产物落在已 gitignore 的 `.probe-m0/`。
-  - 顺带补齐「可公开」的另外两件硬要求：`LICENSE`（MIT，此前仓库没有许可，别人法律上不能用）+ `package.json` 的 `license` 与 `files` 白名单加 `LICENSE`。
+  - 顺带补齐「可公开」的另外两件硬要求：`LICENSE`（MIT，此前仓库没有许可，别人法律上不能用）+ `package.json` 加 `license: MIT`（`files` 白名单不用动：npm 会把根目录 `LICENSE` 自动打进包，实测 22→23 个文件）。
   - 门禁化：`npm run scan:public` 进 CI 两个系统的 `test` job（跑在 `npm test` 之前），`test/scan-public.test.mjs` 3 项（能抓到四类样本 / 占位符与 40 位 sha 不误报 / 仓库当前 0 处），测试 108 → **111 项全过**。
   - 顺带纠掉 README §2 里还写着的「93 项单测」（已漂了三轮），改成 111 并补一句许可。
+- **M3 收尾十四（把「Git 仓库」后端真做出来：写侧拿到 CAS）：完成（2026-12-02）**
+  - 起因是两件事撞在一起：README 从第一天就写「Gist / Git 仓库 / 本地文件」，但仓库里只有 Gist、文件、内存三个后端，**「仓库」一直是空话**；同时 Gist 写侧无 CAS（`If-Match` 实测 400），双写只能靠租约 + 读回，残余窗口写在 M1 文档里「客观存在」。
+  - 新增 `src/backends/repo.js`（`createRepoBackend`，GitHub Contents API）：`read` / `write` / `writeMany`（顺序写）/ `remove` / `list`，带 `basePath` 子目录、`fetchImpl`/`apiBase` 可注入；导出 `local-sync/backends/repo` 与包根符号。
+  - 关键语义**不是读文档定的**，是 `npm run probe:repo` 在真实临时仓库上跑出来的：文件已存在却不带 `sha` → **422 `VERSION_CONFLICT`**；带过期 `sha` → **409 `VERSION_CONFLICT`**；冲突后远端仍是对方那版（`probe-v2` 没被覆盖）；两台设备经真 `createSync` 双向收敛、`state()` 一致。也就是说这个后端把「双方都以为持有」从协议层挤掉了，不再靠事后读回发现。
+  - 代价如实记：一次同步 **9 个请求**（6 GET + 3 PUT，含租约读写与读回；累计两轮 18），是 Gist 的 3–4 倍；每文件一个 commit → `atomicMultiWrite: false`，快照层自动走「分片逐个写、manifest 最后写当提交点」；Contents API 单文件硬顶 1MB，后端在 700k 字符处先报 `REPO_CHUNK_TOO_BIG`，不让 GitHub 静默失败。
+  - 两个必要的实现细节：分片名带内容指纹，同一内容重写时文件已存在、不带 sha 会被判 422 → 读回比对一致就按幂等成功（否则 manifest 之前那次写会假冲突）；删除先 GET 拿当前 sha 再带 sha DELETE，不会无条件抹掉别人的版本。
+  - 验收：`test/repoBackend.test.mjs` 8 项（假 Contents API 验 409/422/幂等/删除/超大拦截 + 真 `createSync` 两设备收敛 + 分片提交点顺序），测试 111 → **120 项全过**；真仓库探针 `probe:repo` 的 `verdict.ok = true` 且临时仓库已删。文档新增 `docs/Git仓库后端-2026-12-02.md`，README 加 §4.7（含取舍表：Gist 省请求、仓库给 CAS），门禁 G9 改口径。
 - **M3 收尾七（文档口径统一）：完成（2026-12-02）**
   - `docs/M0-验证结果.md` 加 §6「2026-12-02 复核」，把被后文推翻或补强的五条列成对照表（wasm「必须接受」→ Yjs 路径 0 次 wasm 请求；raw 未测 → 定位到 HTTP/2；500 条倍率 → 换语料倍率会变；并发未验证 → 顺序接力绿/严格并发仍只退避；发布面没想过 → `smoke:pack` 已跑）。
   - 纠正一处我先前写得过满的因果：M2 里「1.4MB raw 被对端掐断（`UND_ERR_SOCKET`）」与 M3 的「浏览器 HTTP/2 卡死」**是两个不同现象**，不能断言同因；能确定的只是「本机到该 CDN 的大响应不稳定，curl 却是 0.98s」。
@@ -113,7 +120,7 @@
 
 ## 阻塞项 / 待决
 
-1. **双写丢库（已由租约兜住，残余窗口已知）**：Gist 写侧无 CAS（实测 `If-Match` 返回 400）。单写者租约 + 写后读回把「双方都以为持有」的窗口压到极小，但**仍客观存在**（`test/lease.test.mjs` 有专门用例断言该窗口）。要不要换「按 sha 分文件写」或加服务端校验，需产品决策。
+1. **双写丢库（Gist 侧已由租约兜住，残余窗口已知；仓库后端已把这个窗口去掉）**：Gist 写侧无 CAS（实测 `If-Match` 返回 400）。单写者租约 + 写后读回把「双方都以为持有」的窗口压到极小，但**在 Gist 上仍客观存在**（`test/lease.test.mjs` 有专门用例断言该窗口）。2026-12-02 收尾十四新增仓库后端（Contents API 的 `sha` 是真前置条件，409/422 实测），**多写者场景可以换后端直接拿 CAS**，代价是请求数约 3–4 倍（见 `docs/Git仓库后端-2026-12-02.md`）。剩下的是产品决策：默认后端是否按「写者数量」切换，还是保持 Gist 为默认。
 2. **wasm 4 MB：默认已切到 Yjs（2026-12-02 收尾十）**。库层 `src/doc/yjs.js` 与 Loro 跑同一套契约测试，应用层默认就是 Yjs：不带参数打开 `engine === 'yjs'`、`wasmRequests: 0`；`?engine=loro` 或点标签才加载 4.2MB wasm。**体积旧结论已更正**（收尾八）：真实语料下两家基本持平、高熵时 Yjs 更小，所以「用体积换 wasm」不成立，选型按场景走。**老数据不丢**：本地已有 Loro 快照时仍解析成 Loro（`resolveEngineName` 第三档），浏览器探针 `probe:engine` 逐场景验过。剩下没做的只是「按内容类型自动选」——那需要知道内容类型，演示台不知道，暂不做。
 3. **≥1MB 分片：已解决（M2）**。快照超过 `chunkChars` 自动切片 + manifest 提交点，默认 300k 字符把每个远端文件压在截断线下；截断线以上的历史文件走 `raw_url`，失败时报 `RAW_FETCH_FAILED`。剩下的是 raw 本身的网络可靠性（1.4MB 实测被对端掐断），不是协议问题。**2026-12-02 补充**：浏览器侧 raw 的障碍查清是 HTTP/2 大响应在本机会挂，不是 CORS；策略定成「默认分片、raw 只当历史兜底」。
 4. **范围守线**：只做 Git/Gist/文件后端；WS 传输层已被 Loro Protocol / y-websocket 覆盖，超出即拒。

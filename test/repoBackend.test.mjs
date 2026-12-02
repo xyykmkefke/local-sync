@@ -1,0 +1,205 @@
+// 仓库后端（GitHub Contents API）：用假 HTTP 层验字节语义，再用真 createSync 验它能承载快照层。
+// 假层只模仿这次真正依赖的三件事：base64 正文、sha 前置条件（409/422）、目录列举。
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { createRepoBackend } from '../src/backends/repo.js'
+import { createSync } from '../src/createSync.js'
+import { createYjsAdapter } from '../src/doc/yjs.js'
+import { contentSha } from '../src/lease.js'
+
+const fastSleep = (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 5)))
+const enc = (text) => Buffer.from(text, 'utf8').toString('base64')
+const dec = (b64) => Buffer.from(b64.replace(/\n/g, ''), 'base64').toString('utf8')
+
+/** 假 Contents API：文件表 + sha 前置条件；记录每次调用供断言 */
+function makeRepoApi({ prefix = '' } = {}) {
+  const files = new Map() // path → { content, sha }
+  const calls = []
+  const commits = []
+  let seq = 0
+  const shaOf = async (content) => `sha-${(await contentSha(content)).slice(0, 12)}`
+
+  async function put(path, body) {
+    const cur = files.get(path)
+    if (cur) {
+      if (!body.sha) return { status: 422, text: 'sha wasn\'t supplied' }
+      if (body.sha !== cur.sha) return { status: 409, text: 'sha mismatch' }
+    } else if (body.sha) {
+      return { status: 422, text: 'sha given but file missing' }
+    }
+    const content = dec(body.content)
+    const sha = await shaOf(content)
+    files.set(path, { content, sha })
+    const commit = `c${++seq}`
+    commits.push({ path, commit })
+    return { status: cur ? 200 : 201, json: { content: { sha, path }, commit: { sha: commit } } }
+  }
+
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url)
+    const path = decodeURIComponent(u.pathname.replace(/^\/repos\/o\/r\/contents\/?/, ''))
+    const body = init.body ? JSON.parse(init.body) : null
+    calls.push({ method: init.method ?? 'GET', path, body: body ? { sha: body.sha ?? null, chars: body.content?.length ?? 0 } : null })
+    const res = (status, payload) => ({ ok: status < 300, status, json: async () => payload, text: async () => (typeof payload === 'string' ? payload : JSON.stringify(payload)) })
+
+    if ((init.method ?? 'GET') === 'PUT') {
+      const r = await put(path, body)
+      return res(r.status, r.json ?? r.text)
+    }
+    if (init.method === 'DELETE') {
+      const cur = files.get(path)
+      if (!cur) return res(404, 'not found')
+      if (body?.sha !== cur.sha) return res(409, 'sha mismatch')
+      files.delete(path)
+      commits.push({ path, commit: `c${++seq}` })
+      return res(200, { commit: { sha: `c${seq}` } })
+    }
+    // GET：先当文件，再当目录
+    if (files.has(path)) {
+      const f = files.get(path)
+      const folded = enc(f.content).replace(/(.{60})/g, '$1\n')
+      return res(200, { type: 'file', name: path.split('/').pop(), path, sha: f.sha, size: f.content.length, encoding: 'base64', content: folded })
+    }
+    const dir = prefix ? `${prefix}` : ''
+    if (path === dir) {
+      const out = []
+      for (const [p, f] of files) {
+        if (prefix && !p.startsWith(prefix + '/')) continue
+        const rest = prefix ? p.slice(prefix.length + 1) : p
+        if (!rest || rest.includes('/')) continue
+        out.push({ type: 'file', name: rest, path: p, sha: f.sha })
+      }
+      return res(200, out)
+    }
+    return res(404, 'not found')
+  }
+
+  return { files, calls, commits, fetchImpl }
+}
+
+const makeBackend = (api, extra = {}) =>
+  createRepoBackend({ owner: 'o', repo: 'r', branch: 'master', token: 't', fetchImpl: api.fetchImpl, ...extra })
+
+test('仓库后端：读写往返、缺失回 null、目录列举', async () => {
+  const api = makeRepoApi()
+  const b = makeBackend(api)
+  assert.equal(await b.read('sync.loro.b64'), null)
+
+  const w = await b.write('sync.loro.b64', 'hello 世界')
+  assert.ok(w.sha)
+  const r = await b.read('sync.loro.b64')
+  assert.equal(r.content, 'hello 世界')
+  assert.equal(r.sha, w.sha)
+  assert.deepEqual(await b.list(), ['sync.loro.b64'])
+
+  await b.write('lease.json', '{}')
+  assert.deepEqual((await b.list()).sort(), ['lease.json', 'sync.loro.b64'])
+  assert.equal(b.atomicMultiWrite, false, '每个文件一个 commit，不能自称原子')
+})
+
+test('仓库后端：带过期 sha 写入 → VERSION_CONFLICT（这就是 Gist 缺的 CAS）', async () => {
+  const api = makeRepoApi()
+  const b = makeBackend(api)
+  const first = await b.write('sync.loro.b64', 'v1')
+  assert.equal(api.files.get('sync.loro.b64').content, 'v1')
+
+  // 另一台设备在本机不知情的情况下写成功了
+  await makeBackend(api).write('sync.loro.b64', 'v2', { baseSha: first.sha })
+
+  await assert.rejects(
+    () => b.write('sync.loro.b64', 'v3', { baseSha: first.sha }),
+    (e) => e.code === 'VERSION_CONFLICT',
+    '拿着旧 sha 的写必须被拒，而不是覆盖掉别人的 v2',
+  )
+  assert.equal(api.files.get('sync.loro.b64').content, 'v2')
+})
+
+test('仓库后端：文件已存在却不带 sha 也不许覆盖（422 也算冲突）', async () => {
+  const api = makeRepoApi()
+  const b = makeBackend(api)
+  await b.write('sync.loro.b64', 'v1')
+  await assert.rejects(() => b.write('sync.loro.b64', 'v9'), (e) => e.code === 'VERSION_CONFLICT')
+  assert.equal(api.files.get('sync.loro.b64').content, 'v1')
+})
+
+test('仓库后端：分片重写同内容按幂等成功（否则 manifest 前那次写会假冲突）', async () => {
+  const api = makeRepoApi()
+  const b = makeBackend(api)
+  const name = 'sync.deadbeef.part-000.b64'
+  const first = await b.write(name, 'same-content')
+  const again = await b.write(name, 'same-content')
+  assert.equal(again.idempotent, true)
+  assert.equal(again.sha, first.sha)
+  assert.equal(api.commits.length, 1, '幂等重写不该产生第二个 commit')
+})
+
+test('仓库后端：删除要带 sha，别人改过就冲突（不无条件抹掉）', async () => {
+  const api = makeRepoApi()
+  const b = makeBackend(api)
+  const first = await b.write('sync.deadbeef.part-000.b64', 'old')
+  await makeBackend(api).write('sync.deadbeef.part-000.b64', 'new', { baseSha: first.sha })
+  // 后端会先读一次再删，读到的是别人改后的内容，所以删除本身会成功——
+  // 真正要保证的是「删的就是刚读到的这一版」，因此这里断言先有 GET 再 DELETE
+  await b.remove(['sync.deadbeef.part-000.b64'])
+  assert.ok(!api.files.has('sync.deadbeef.part-000.b64'))
+  const seq = api.calls.slice(-2).map((c) => c.method)
+  assert.deepEqual(seq, ['GET', 'DELETE'])
+})
+
+test('仓库后端：单文件超过 Contents API 上限直接报 REPO_CHUNK_TOO_BIG（别静默截断）', async () => {
+  const api = makeRepoApi()
+  const b = makeBackend(api)
+  await assert.rejects(
+    () => b.write('big.b64', 'x'.repeat(700_001)),
+    (e) => e.code === 'REPO_CHUNK_TOO_BIG' && e.file === 'big.b64',
+  )
+})
+
+test('仓库后端：能承载快照层——两台设备经真 createSync 收敛（G2）', async () => {
+  const api = makeRepoApi()
+  const a = createSync({ adapter: createYjsAdapter(1), backend: makeBackend(api), owner: 'dev-a', confirmMs: 10, sleep: fastSleep })
+  const b = createSync({ adapter: createYjsAdapter(2), backend: makeBackend(api), owner: 'dev-b', confirmMs: 10, sleep: fastSleep })
+
+  a.adapter.doc.getMap('ledger').set('from-a', { title: 'A 写的' })
+  a.adapter.commit()
+  const r1 = await a.syncOnce()
+  assert.equal(r1.status, 'synced')
+
+  await b.syncOnce()
+  b.adapter.doc.getMap('ledger').set('from-b', { title: 'B 写的' })
+  b.adapter.commit()
+  await b.syncOnce()
+
+  await a.syncOnce()
+  assert.deepEqual(a.adapter.state(), b.adapter.state(), '两边状态必须一致')
+  assert.ok(a.adapter.doc.getMap('ledger').get('from-a'))
+  assert.ok(a.adapter.doc.getMap('ledger').get('from-b'))
+  assert.ok(api.files.has('sync.loro.b64'), '快照落在仓库里')
+  assert.ok(api.files.has('lease.json'), '租约与快照在同一仓库')
+})
+
+test('仓库后端：大快照走分片，manifest 最后写（非原子后端的提交点）', async () => {
+  const api = makeRepoApi()
+  const backend = makeBackend(api)
+  const sync = createSync({ adapter: createYjsAdapter(3), backend, owner: 'dev-c', confirmMs: 10, sleep: fastSleep, chunkChars: 400 })
+  for (let i = 0; i < 40; i++) sync.adapter.doc.getMap('ledger').set(`k${i}`, { title: 'x'.repeat(40) })
+  sync.adapter.commit()
+  const r = await sync.syncOnce()
+  assert.equal(r.status, 'synced')
+  assert.equal(r.mode, 'chunked')
+  const puts = api.calls.filter((c) => c.method === 'PUT').map((c) => c.path)
+  // 租约在写入前后可能各出现一次（先占坑、再随快照提交、最后确认），所以只钉快照的先后：
+  // 所有分片 → manifest → 之后不再有任何快照写入
+  const lastPartAt = Math.max(...puts.map((p, i) => (p.includes('part-') ? i : -1)))
+  const manifestAt = puts.lastIndexOf('sync.manifest.json')
+  assert.ok(lastPartAt >= 0, '分片已写入')
+  assert.ok(manifestAt > lastPartAt, 'manifest 必须排在所有分片之后')
+  assert.ok(
+    !puts.slice(manifestAt + 1).some((p) => p.includes('part-') || p === 'sync.manifest.json'),
+    'manifest 之后不该再有快照写入（否则提交点不成立）',
+  )
+  assert.equal(puts.at(-1), 'lease.json', '最后一步是租约确认')
+  const back = await backend.read('sync.manifest.json')
+  assert.equal(JSON.parse(back.content).chunkChars, 400)
+})

@@ -10,7 +10,7 @@
 
 **进行中 · M0/M1/M2/M3 已落地**（2026-12-01，2026-12-02 收尾）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
 
-这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：111 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。
+这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：120 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。
 
 ## 3. 依赖与运行环境
 
@@ -233,6 +233,26 @@ npm run scan:public
 ```
 
 它只扫 git 已跟踪的文本文件（图片与二进制跳过），命中四类规则就逐条打印「哪一行、为什么不该出现、该换成什么」，并以非 0 退出——CI 的两个系统都会先跑这道门，`npm test` 里还有一条同样的仓库级断言。规则本身在 `tools/scan-public.mjs` 顶部，加规则只需往 `RULES` 里加一项（带 `why` 和 `fix`，别只写正则）。
+
+## 4.7 Git 仓库后端（写侧有真 CAS）
+
+Gist 的硬伤是写侧没有 compare-and-swap（`If-Match` 实测 400），双写只能靠租约 + 读回兜住。把同一份快照放进自己的私有仓库，Contents API 的 `sha` 就是真正的前置条件：文件已存在却不带 `sha` 回 422、带过期 `sha` 回 409，冲突当场变成 `VERSION_CONFLICT`，而不是「两边都以为写成功了」。
+
+```js
+import { createSync, createYjsAdapter, createRepoBackend } from 'local-sync'
+
+const backend = createRepoBackend({
+  owner: '你的账号', repo: 'notes-sync', branch: 'main',
+  token,                 // 需要 repo scope
+  basePath: 'snap',      // 可选：快照放子目录，别和源码混一起
+})
+const sync = createSync({ adapter: createYjsAdapter(peerId), backend, owner: '本机' })
+await sync.syncOnce()
+```
+
+代价要看清：**一次同步约 9 个请求**（6 GET + 3 PUT，含租约与读回），是 Gist 的 3–4 倍；多文件也做不到原子提交，靠「manifest 最后写」当提交点；Contents API 单文件硬顶 1MB，后端在 700k 字符处先报 `REPO_CHUNK_TOO_BIG`。所以选型不是「谁更好」，而是按写者数量走：单写者小快照用 Gist 省请求，多写者要硬保证用仓库。
+
+`npm run probe:repo` 会建一个临时私有仓库、在真网络上验三条：「已存在不带 sha 被拒」「过期 sha 被拒」「冲突后内容没被覆盖」，再让两台设备经真 `createSync` 收敛，跑完删掉仓库。实测与限制见 `docs/Git仓库后端-2026-12-02.md`。
 
 ## 5. 参考来源
 

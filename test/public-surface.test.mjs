@@ -12,7 +12,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 test('包入口导出必需符号', () => {
   const required = [
     'createSync', 'createLoroAdapter', 'createYjsAdapter',
-    'createGistBackend', 'createFileBackend', 'MemoryBackend', 'createFakeBackend',
+    'createGistBackend', 'createRepoBackend', 'createFileBackend', 'MemoryBackend', 'createFakeBackend',
     'createRetryLoop', 'shouldRetry', 'nextDelayMs',
     'createTabLink', 'getOrCreatePeerId', 'docKeyFor', 'cloudPrefixFor', 'importRows',
     'resolveEngineName', 'createOutbox',
@@ -41,4 +41,12 @@ test('files 白名单只放 src 与 README（别把 4.2MB wasm 和截图塞进�
   for (const banned of ['app', 'docs', 'tools', 'test', 'demo', 'node_modules']) {
     assert.ok(!pkg.files.includes(banned), `files 里不该有 ${banned}`)
   }
+})
+
+test('许可：根目录有 LICENSE，package.json 声明 MIT（LICENSE 会被 npm 自动打进包）', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  assert.equal(pkg.license, 'MIT', 'package.json 必须声明 license，否则别人法律上不能用')
+  const license = fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8')
+  assert.match(license, /MIT License/, 'LICENSE 正文要是 MIT')
+  assert.match(license, /Copyright \(c\) 2026/, 'LICENSE 要写明年份与版权人')
 })
