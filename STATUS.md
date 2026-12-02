@@ -125,7 +125,16 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
-- **M3 收尾二十三（类型面：手写 .d.ts + 装进项目后真编译）：完成（2026-12-03）**
+- **M3 收尾二十四（把「公开项目该有的」补齐：Pages 在线调试台 / CI 20-22-24 / 社区文件）：完成（2026-12-03）**
+  - 之前「完备度审计」剩的四项缺口，能做的三项这轮全落地；iOS 真机配额仍然只能标「未验」。
+  - **在线调试台**：`POST /repos/{owner}/{repo}/pages` 设 `build_type=workflow`，新增 `.github/workflows/pages.yml`——只组装 `app/` + `src/`（兄弟目录，`app.js` 的 `../src/...` 才成立）+ `pages/index.html` 根跳转，不用 branch 直发整仓（否则 `docs/`、`tools/`、`test/` 会出现在站点根）。站点 <https://xyykmkefke.github.io/local-sync/app/> 首次部署成功。
+  - **线上验收**（`npm run shot:pages`，本机 Edge）：`window.__app` 存在、引擎标签 `引擎 yjs`、`navigator.serviceWorker.controller` 非空、`add + syncOnce → synced` 且面板 `.card` 含「已同步」、断网 `reload()` 后仍能起来、`pageErrors` 为空 → `verdict.ok=true`；截图 `docs/img/pages-demo.png`（在线同步后，快照 64 B、日志「sync: synced（有改动）」）与 `docs/img/pages-demo-offline.png`（头部「离线」、条目仍在、日志「改动照常写本地并进队列」），两张都看图核对过。
+  - 坑：① 面板断言取 `shadowRoot.textContent` 会把 `<style>` 的 CSS 一起吐出来（误以为文案都在）；改取 `.card` 的 `innerText`。② 首次打开时 SW 还在 `activating`（缓存已写 64 条），此时 `controller` 为 null，立刻断网重载直接 `ERR_INTERNET_DISCONNECTED`；必须先 `await navigator.serviceWorker.ready` 再等 `controller`。
+  - **CI 矩阵**：`node: [22]` → `[20, 22, 24]`（README 写 ≥20，就得真在 20 上跑过）。首个含新矩阵的运行 7 个 job 全绿：`test (ubuntu/windows × 20/22/24)` 6 个 + `pack`。
+  - **社区文件**：`CHANGELOG.md`（0.0.1 首版，按内核/后端/引擎/发布面/演示分组）、`CONTRIBUTING.md`（环境、四道命令、界面必须截图验收、后端不得谎报 `hasCas`、请求数是公开承诺）、`SECURITY.md`（token 只在调用方与浏览器、私密报告入口、范围与已知边界）、`CODE_OF_CONDUCT.md`（Contributor Covenant 2.1）、`.github/PULL_REQUEST_TEMPLATE.md`、issue 表单（bug / feature，均写明「不要贴 token」，config 关掉空白 issue 并指向私密报告）、`.github/dependabot.yml`（npm + actions 每周，分组）。YAML 用 PyYAML 逐份 `safe_load` 验过。
+  - README：加 pages / license / node 徽章、在线调试台入口与两张验收截图、`CHANGELOG` / `CONTRIBUTING` / `SECURITY` 链接；§4.4 补线上版与 `shot:pages`。文档 `docs/Pages-在线调试台-2026-12-03.md` 记发布结构、验收四条、三个坑与边界。
+  - 提交 `ff2a1fd`（已 push），CI 与 pages 均绿；`scan:public` 201 个已跟踪文件 0 处可疑；测试仍 134 项。
+  - 边界：站点只有 `app/` + `src/`，演示数据只进访客自己的浏览器；离线靠 SW 缓存（`ls-console-v11`），清缓存即失效；iOS 真机配额仍未验。- **M3 收尾二十三（类型面：手写 .d.ts + 装进项目后真编译）：完成（2026-12-03）**
   - 缺口：全仓没有一处 `.d.ts`，任何 TS 项目 `import 'local-sync'` 拿到的都是 `any`——比缺字段更糟，因为它是静默的。
   - 做法：`types/index.d.ts` **手写**（不是 `tsc --allowJs --declaration`：自动生成的参数全 `any`，等于没写），对着 `src/` 的真实返回形状抄：`createSync`/`SyncHandle`/`SyncStatus`/`SnapshotBackend`/`DocAdapter`/三后端 options/`Outbox`/`TabLink`/`RetryResultLike`/`PeerIdResult`/`LedgerItem`；再给 13 个子路径各一个薄 `.d.ts` 只做 `export {} / export type {}` 转出。`package.json` 的 15 个 `exports` 子路径从 `"./src/..."` 改写成 `{ types, import, default }`，加顶层 `types`，`files` 加 `types`。
   - 门禁三道：① `npm run types:check`（`tsconfig.types.json`，`strict` + `NodeNext` + `noEmit`，编译 `tools/types-smoke.ts` 这份真用法样例）；② `smoke:pack` 新增第 ⑥ 步——`npm pack` 装进临时项目后，用**本仓库的 tsc** 编译临时目录里 `import 'local-sync'` 的样例，并核对包里每个 `exports` 指向的 `types`/`import` 文件真的存在（仓库内 self-reference 与 `node_modules` 解析不是一条路，这一步才证明「别人装得进」）；③ `test/types-surface.test.mjs` 4 项——运行时导出名 vs 声明名、子路径只转出根声明里存在的符号、tsconfig 必须 strict、CI 里有 `types:check` 步骤。
@@ -200,6 +209,7 @@
 ## 范围变更记录
 
 - 2026-12-01：立项依据纠偏（「Loro 官方称网络层/持久化层为社区空白」查无原文），切口收窄为「用户自有 Git/Gist 当后端」。详见 `docs/M0-验证结果.md` 的复核对照表。
+
 
 
 

@@ -122,7 +122,8 @@
     "shot:console:backend": "node tools/shot-console-backend.mjs",
     "scan:public": "node tools/scan-public.mjs",
     "probe:repo": "node tools/repo-probe.mjs",
-    "types:check": "tsc -p tsconfig.types.json"
+    "types:check": "tsc -p tsconfig.types.json",
+    "shot:pages": "node tools/shot-pages-demo.mjs"
   },
   "dependencies": {
     "loro-crdt": "1.19.1",
