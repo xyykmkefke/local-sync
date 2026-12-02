@@ -1,7 +1,8 @@
 // 同步调试台：两个标签页改同一份文档，看它们怎么收敛。
 // 三条通道同时演示：① BroadcastChannel 即时合并（零网络）② 本地存储当"云"（同步引擎走真代码）③ 可选真 Gist。
 //
-// 引擎可换：默认 Loro（wasm 4.2MB、快照小），?engine=yjs 或 localStorage 里记住的选择则用 Yjs（纯 JS、快照大）。
+// 引擎可换：默认 Yjs（纯 JS、无 wasm），`?engine=loro` 或点标签栏切到 Loro（wasm 4.2MB，模板化数据更小）。
+// 两家的二进制互不兼容，所以引擎还决定本地快照 key 与本地「云」的 key 前缀（见 src/engineSelect.js）。
 // 两家的二进制互不兼容，所以引擎还决定本地快照 key 与本地「云」的 key 前缀（见 src/engineSelect.js）。
 import { createLocalStorageBackend } from './localBackend.js'
 import { createSync } from '../src/createSync.js'
@@ -11,13 +12,21 @@ import { getOrCreatePeerId } from '../src/deviceId.js'
 import { createGistBackend } from '../src/backends/gist.js'
 import { defineSyncStatus } from '../src/ui/sync-status.js'
 import { bytesToBase64, base64ToBytes } from '../src/base64.js'
-import { normalizeEngineName, engineSpec, docKeyFor, cloudPrefixFor } from '../src/engineSelect.js'
+import { resolveEngineName, engineSpec, docKeyFor, cloudPrefixFor, LEGACY_LORO_DOC_KEY } from '../src/engineSelect.js'
 
 defineSyncStatus()
 
-// 引擎在 URL 参数里优先（验收脚本用），其次是上次选过的，最后回落 loro。
+// 引擎解析顺序（实现在 src/engineSelect.js，有单测）：① `?engine=` ② 上次记住的选择
+// ③ 本地已有 Loro 快照就继续用 Loro（换默认不能把老用户的文档变成空界面） ④ 默认 Yjs。
 const params = new URLSearchParams(location.search)
-const ENGINE = normalizeEngineName(params.get('engine') ?? localStorage.getItem('local-sync:engine'))
+const hasLoroSnapshot = (() => {
+  try { return Boolean(localStorage.getItem(LEGACY_LORO_DOC_KEY)) } catch { return false }
+})()
+const ENGINE = resolveEngineName({
+  param: params.get('engine'),
+  stored: (() => { try { return localStorage.getItem('local-sync:engine') } catch { return null } })(),
+  hasLoroSnapshot,
+})
 const ENGINE_SPEC = engineSpec(ENGINE)
 // 动态 import：选 yjs 时就不该把 4.2MB wasm 拉下来，反过来也一样。
 const adapterModule = ENGINE === 'yjs' ? await import('./yjsAdapter.js') : await import('./loroAdapter.js')

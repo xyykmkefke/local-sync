@@ -59,7 +59,7 @@ let browser
 try {
   const { chromium } = await import('playwright')
   browser = await chromium.launch({ channel: 'msedge', headless: true })
-  const url = `http://127.0.0.1:${port}/app/index.html?auto=0` // 关掉定时自动同步，避免把配额打光
+  const url = `http://127.0.0.1:${port}/app/index.html?engine=loro&auto=0` // 关掉定时自动同步，避免把配额打光
 
   const rawSync = async (page, label, tries = 4) => {
     for (let i = 0; i < tries; i++) {

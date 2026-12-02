@@ -53,7 +53,8 @@
     "count:migration": "node tools/count-migration.mjs",
     "test": "node --test",
     "smoke:pack": "node tools/smoke-pack.mjs",
-    "measure:engine": "node tools/measure-engine-size.mjs"
+    "measure:engine": "node tools/measure-engine-size.mjs",
+    "probe:engine": "node tools/probe-default-engine.mjs"
   },
   "dependencies": {
     "loro-crdt": "1.19.1",

@@ -6,18 +6,41 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { normalizeEngineName, engineSpec, docKeyFor, cloudPrefixFor, ENGINES } from '../src/engineSelect.js'
+import { normalizeEngineName, resolveEngineName, engineSpec, docKeyFor, cloudPrefixFor, ENGINES, DEFAULT_ENGINE, LEGACY_LORO_DOC_KEY } from '../src/engineSelect.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-test('引擎名归一：只认 yjs，其余全部回落 loro', () => {
+test('默认引擎是 yjs：省掉 4.2MB wasm，笔记类语料体积不吃亏', () => {
+  assert.equal(DEFAULT_ENGINE, 'yjs')
+  assert.equal(normalizeEngineName(''), 'yjs')
+  assert.equal(normalizeEngineName(null), 'yjs')
+  assert.equal(normalizeEngineName('ybjs'), 'yjs') // 拼错不猜，回落默认而不是猜成另一家
+})
+
+test('引擎名归一：只认这两个值，显式 fallback 能改变回落目标', () => {
   assert.equal(normalizeEngineName('yjs'), 'yjs')
   assert.equal(normalizeEngineName('YJS'), 'yjs')
   assert.equal(normalizeEngineName('  Yjs '), 'yjs')
   assert.equal(normalizeEngineName('loro'), 'loro')
-  assert.equal(normalizeEngineName(''), 'loro')
-  assert.equal(normalizeEngineName(null), 'loro')
-  assert.equal(normalizeEngineName('ybjs'), 'loro') // 拼错不猜，宁可回默认
+  assert.equal(normalizeEngineName('  LORO '), 'loro')
+  assert.equal(normalizeEngineName('', 'loro'), 'loro') // 旧调用点想保持 loro 兜底时显式传
+  assert.equal(normalizeEngineName('ybjs', 'loro'), 'loro')
+  assert.equal(normalizeEngineName('', 'nonsense'), 'yjs') // fallback 本身非法 → 再回落默认
+})
+
+test('解析顺序：?engine= 压过记住的选择，记住的选择压过默认', () => {
+  assert.equal(resolveEngineName({ param: 'loro', stored: 'yjs' }), 'loro')
+  assert.equal(resolveEngineName({ param: 'YJS', stored: 'loro' }), 'yjs')
+  assert.equal(resolveEngineName({ param: 'bogus', stored: 'loro' }), 'loro', '拼错的 param 不能盖掉有效 stored')
+  assert.equal(resolveEngineName({ stored: 'loro' }), 'loro')
+  assert.equal(resolveEngineName({}), 'yjs')
+  assert.equal(resolveEngineName({ param: '', stored: '' }), 'yjs')
+})
+
+test('有旧 Loro 快照就留在 Loro（换默认不能让老用户看到空界面）', () => {
+  assert.equal(resolveEngineName({ hasLoroSnapshot: true }), 'loro')
+  assert.equal(resolveEngineName({ param: 'yjs', hasLoroSnapshot: true }), 'yjs', '显式要求压过保护逻辑')
+  assert.equal(resolveEngineName({ stored: 'yjs', hasLoroSnapshot: true }), 'yjs', '用户点过标签的选择也算显式')
 })
 
 test('规格表：loro 需要 wasm，yjs 不需要', () => {
@@ -28,7 +51,7 @@ test('规格表：loro 需要 wasm，yjs 不需要', () => {
 })
 
 test('本地快照 key：loro 沿用老 key，yjs 另起一格', () => {
-  assert.equal(docKeyFor('loro'), 'local-sync:doc')
+  assert.equal(docKeyFor('loro'), LEGACY_LORO_DOC_KEY)
   assert.equal(docKeyFor('yjs'), 'local-sync:doc:yjs')
   assert.notEqual(docKeyFor('loro'), docKeyFor('yjs'))
 })

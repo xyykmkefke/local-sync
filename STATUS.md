@@ -60,7 +60,7 @@
   - **迁移数字**：`demo/migration-samples/` 两份同功能实现，`tools/count-migration.mjs` 可复算：**63 行 → 21 行（少 42 行，−67%）**，并写明「省的是应用侧、库本身 1421 行」与「旧写法会丢数据」两个边界。
   - 测试 **72 → 84 项全过**；新增 4 个验收脚本（`shot-console-big` / `shot-console-chunk` / `probe-raw-bisect` / `probe-raw-proxy`）。
 - **M3 收尾五（Yjs 引擎在浏览器里真跑通）：完成（2026-12-02）**
-  - 调试台支持 `?engine=yjs`（标题栏「引擎 yjs」可点切换，选择记在 `local-sync:engine`）；`app.js` 用动态 import 选引擎，**yjs 模式下 4.2MB wasm 一次都不请求**（脚本统计 `wasmRequests: 0`）。
+  - 调试台支持 `?engine=yjs`（标题栏「引擎 yjs」可点切换，选择记在 `local-sync:engine`）；`app.js` 用动态 import 选引擎，**yjs 模式下 4.2MB wasm 一次都不请求**（脚本统计 `wasmRequests: 0`）。**（收尾十：默认已改成 yjs，改成 `?engine=loro` 才加载 Loro。）**
   - 引擎还决定本地快照 key 与本地「云」前缀（`src/engineSelect.js`，纯函数 + 4 项单测）——两家字节不兼容，换引擎等于换一套独立数据。
   - Yjs 的 ESM 带裸模块名，`tools/vendor-yjs.mjs` 改写成相对路径 + 按 import 闭包只复制 35 个 lib0 模块（**448 KB**）。踩了两坑：lib0 内部的 `'lib0/webcrypto'` 一开始没改；SW 预缓存清单漏了后加的 `webcrypto.js`（在线正常、断网 404）。
   - 新增两条防回归单测：vendor 与 `node_modules` 一致性（`--check`）、`sw.js` 清单覆盖 vendor 下所有文件。
@@ -82,6 +82,12 @@
   - 另一个空项目里验了本地路径安装（`npm i /path/to/local-sync` → 只 `import 'local-sync'` → loro/yjs 各跑一次文件后端往返，均 `synced`）。
   - 新增 `.github/workflows/ci.yml`：`test` job 在 **ubuntu + windows** 各跑一遍 `npm test`（Windows 那组专门兜本仓踩过的 `pathToFileURL`、`spawnSync` 引号这类坑），`pack` job 跑 `smoke:pack` + `measure:engine`（体积表只进日志、不做门禁——倍率随语料变，卡阈值等于把错误结论写死）。首次运行 3 个 job 全绿：ubuntu 17s / windows 42s / pack 12s。首跑带出 `actions/checkout@v4` 的 Node 20 弃用注解，升级到 v5 后消失。
   - `smoke:pack` 里原来那步「200 条快照体积 6,362 vs 17,814（2.8×）」是低熵语料，印在冒烟输出里等于继续传播错结论；改成「两种引擎都快照可写可读（各 202 条），体积仅记录」，并断言条数。
+- **M3 收尾十（默认引擎换成 Yjs，且换默认不弄丢老用户的文档）：完成（2026-12-02）**
+  - 依据是收尾八的数据：笔记类语料两家体积持平（1.02–1.07），而 Yjs 省掉 4.2MB wasm。于是把默认从 Loro 改成 Yjs——**但换默认本身是个有破坏性的动作**：老用户浏览器里躺着 `local-sync:doc`（Loro 快照），新默认一上就不再读它，界面空掉、像是「笔记没了」（数据其实没丢，只是换了一套空间）。
+  - 解析逻辑抽成纯函数 `resolveEngineName`（`src/engineSelect.js`，四档顺序）：`?engine=` → 上次点过的选择（`local-sync:engine`） → **本地已有 Loro 快照就用 Loro** → 默认 Yjs。同时导出 `DEFAULT_ENGINE` 与 `LEGACY_LORO_DOC_KEY`（后者就是 `local-sync:doc`，名字写死提醒后来者别改），`normalizeEngineName` 的回落目标从 Loro 改成默认值（显式传 `fallback` 可保住旧行为）。
+  - 新增浏览器探针 `npm run probe:engine`（`tools/probe-default-engine.mjs`）：四个场景各开一个全新上下文，断言 `window.__app.engine`——① 无参数 → yjs ② `?engine=loro` → loro ③ 塞一份**真实的旧 Loro 快照**进 `local-sync:doc` → loro 且那 1 条被 `restoreDoc()` 恢复出来 ④ 有旧快照但点过「yjs」 → yjs。四场景全过、零报错。
+  - `shot:console:yjs` 改成走**默认路径**（不再显式带 `?engine=yjs`），并把结论做成硬判据（默认是 yjs / 零 wasm 请求 / 无报错 / 断网能开能写 / 刷新不丢条数，任一不满足即非 0 退出），不再只打一份报告。其余四个跑 Loro 路径的验收脚本（`shot:console` / `-big` / `-chunk` / `-gist`）全部显式钉上 `?engine=loro`，否则换默认后它们会静默变成在测 Yjs。
+  - 截图重跑：`console-yjs.png`（标题栏「引擎 yjs」、日志「Yjs（纯 JS，无 wasm）」）、`console-tab1.png`（「引擎 loro」，新文案「Loro（wasm 4.2 MB，模板化数据更小）」）。测试 93 → **96 项全过**（引擎解析 4 条新用例）。
 - **M3 收尾七（文档口径统一）：完成（2026-12-02）**
   - `docs/M0-验证结果.md` 加 §6「2026-12-02 复核」，把被后文推翻或补强的五条列成对照表（wasm「必须接受」→ Yjs 路径 0 次 wasm 请求；raw 未测 → 定位到 HTTP/2；500 条倍率 → 换语料倍率会变；并发未验证 → 顺序接力绿/严格并发仍只退避；发布面没想过 → `smoke:pack` 已跑）。
   - 纠正一处我先前写得过满的因果：M2 里「1.4MB raw 被对端掐断（`UND_ERR_SOCKET`）」与 M3 的「浏览器 HTTP/2 卡死」**是两个不同现象**，不能断言同因；能确定的只是「本机到该 CDN 的大响应不稳定，curl 却是 0.98s」。
@@ -90,7 +96,7 @@
 ## 阻塞项 / 待决
 
 1. **双写丢库（已由租约兜住，残余窗口已知）**：Gist 写侧无 CAS（实测 `If-Match` 返回 400）。单写者租约 + 写后读回把「双方都以为持有」的窗口压到极小，但**仍客观存在**（`test/lease.test.mjs` 有专门用例断言该窗口）。要不要换「按 sha 分文件写」或加服务端校验，需产品决策。
-2. **wasm 4 MB：替代路径已跑到浏览器里（2026-12-02）**。库层 `src/doc/yjs.js` 与 Loro 跑同一套契约测试，应用层 `?engine=yjs` 已实测「双标签 + 断网重载 + 0 次 wasm 请求」。**体积这块的旧结论已更正**（收尾八）：真实语料下两家基本持平、高熵时 Yjs 更小，所以「用体积换 wasm」不再成立，选型按场景走。**仍待决**：演示应用默认引擎要不要改成 Yjs（现在默认 Loro，是历史选择而非数据结论），以及要不要做「按内容类型自动选」。
+2. **wasm 4 MB：默认已切到 Yjs（2026-12-02 收尾十）**。库层 `src/doc/yjs.js` 与 Loro 跑同一套契约测试，应用层默认就是 Yjs：不带参数打开 `engine === 'yjs'`、`wasmRequests: 0`；`?engine=loro` 或点标签才加载 4.2MB wasm。**体积旧结论已更正**（收尾八）：真实语料下两家基本持平、高熵时 Yjs 更小，所以「用体积换 wasm」不成立，选型按场景走。**老数据不丢**：本地已有 Loro 快照时仍解析成 Loro（`resolveEngineName` 第三档），浏览器探针 `probe:engine` 逐场景验过。剩下没做的只是「按内容类型自动选」——那需要知道内容类型，演示台不知道，暂不做。
 3. **≥1MB 分片：已解决（M2）**。快照超过 `chunkChars` 自动切片 + manifest 提交点，默认 300k 字符把每个远端文件压在截断线下；截断线以上的历史文件走 `raw_url`，失败时报 `RAW_FETCH_FAILED`。剩下的是 raw 本身的网络可靠性（1.4MB 实测被对端掐断），不是协议问题。**2026-12-02 补充**：浏览器侧 raw 的障碍查清是 HTTP/2 大响应在本机会挂，不是 CORS；策略定成「默认分片、raw 只当历史兜底」。
 4. **范围守线**：只做 Git/Gist/文件后端；WS 传输层已被 Loro Protocol / y-websocket 覆盖，超出即拒。
 
@@ -104,7 +110,7 @@
 
 **下一个最值得做的**（按可验证性排序）：
 
-1. **定默认引擎，并把「按体积自动选」这个想法撤掉**：收尾八的数据已经把「体积」这条理由打掉了——自然语言语料两家持平、高熵语料 Yjs 更小，只有模板化数据 Loro 才明显小。所以「按估算体积选 Loro」是个错误启发式，不该实现。真正该定的是：演示应用默认用 Yjs（省 4.2MB 启动成本，体积不吃亏），Loro 作为需要 `frontiers()` 回滚/历史的显式选项。
+1. ~~定默认引擎~~ —— **已完成（收尾十）**：默认 Yjs，`?engine=loro` 显式切；「按体积自动选」撤掉，因为体积倍率随语料从 0.54 到 11.9 变，而自动选需要先知道内容类型。现在这条是回归项（`npm run probe:engine`）。
 2. **离线期间排队并按序全推**：现在只保证「回网补一次」，CRDT 快照语义下不丢数据，但如果期间赶上租约被占、重试耗尽，要等下一次触发。
 
 排在后面的才是：真机移动浏览器实测（iOS Safari 的 wasm/配额是真空白）。**完全不打算做**：为 Gist 做强一致、WS 传输层、跨账号共享。
