@@ -149,15 +149,18 @@ Gist 的硬约束（内容 ≥ 约 1MB 会被截断）是这层的起因。默�
 
 ### 4.4 同步调试台（M3）
 
-`app/` 是一个可安装的 PWA：清单 CRUD、同步状态面板、后端切换（localStorage 当「云」/ 真 Gist）、日志。**断网也能打开并继续编辑**，改动进待推队列、回网按序补齐。两个标签页各写几条就能看着它们收敛——一条走 BroadcastChannel（零往返），一条走完整同步引擎。默认引擎是 **Yjs**（不带 wasm，见 §4.5），`?engine=loro` 切到 Loro。
+`app/` 是一个可安装的 PWA：清单 CRUD、同步状态面板、后端切换（localStorage 当「云」/ 真 Gist / 真 Git 仓库）、日志。**断网也能打开并继续编辑**，改动进待推队列、回网按序补齐。两个标签页各写几条就能看着它们收敛——一条走 BroadcastChannel（零往返），一条走完整同步引擎。默认引擎是 **Yjs**（不带 wasm，见 §4.5），`?engine=loro` 切到 Loro。
 
 ```bash
 npm run app             # http://127.0.0.1:5173/app/index.html
 npm run shot:console    # Edge 双标签页 + 断网重开 + 回网补同步，自动截图并断言
 npm run shot:console:queue  # 断网写 3 条 → 队列攒 3 条 → 回网自动补齐 → 队列归零
 npm run shot:console:quota  # 把 localStorage 填满 → 加大记录 → 面板红字警告 → 清空间后恢复
+npm run shot:console:repo   # 建临时私有仓库 → 在界面里填表连上 → 真同步一次 → 截图 → 删仓库
 npm run probe:sw        # 逐条验证 sw.js 的 SHELL 列表是否都取得到
 ```
+
+**仓库后端在界面上也能连**：侧栏切到「用 Git 仓库」，填 owner / repo / 分支 / 快照目录（basePath，可留空）/ token 即可，连上后面板会直接写「后端 Git 仓库 · CAS 写前校验」，并按新口径显示「请求数 6」。token 和其他后端一样只存本机 localStorage，输入框是密码型；建议用只勾了 Contents 读写权限的 fine-grained token。截图见 `docs/img/console-repo-cas.png`（脚本自建临时私有仓库、跑完删掉，远端真出现 `lease.json` 与快照文件才判绿）。
 
 **离线改动不悬空**：每次本地改动都进待推队列（`src/outbox.js`，按引擎分开存 `local-sync:outbox:<engine>`）。断网时一次请求都不发（以前是每次编辑都打一轮退避），面板显示「待推 N 条」；回网自动按序补推，成功才 ack，失败保留队列并按 5→10→20→40→60 秒退避自己再试——不依赖「用户再编辑一次」。这里说的「按序」不是一条一次请求：CRDT 快照本身包含全部本地状态，逐条推只会把同一份快照重复 PATCH，白烧配额，所以一次成功推送 ack 掉它覆盖到的整批。
 
@@ -255,6 +258,8 @@ await sync.syncOnce()
 写后校验不额外花请求：Contents API 回的 `content.sha` 是 **git blob 的 SHA-1**（`sha1("blob <字节数>\0" + 内容)`），本地算一遍比对，不一致就报 `READBACK_MISMATCH`——截断、代理改写、服务端异常都会在这里现形，而不是等下次读到坏数据。
 
 `npm run probe:repo` 会建一个临时私有仓库、在真网络上验三条：「已存在不带 sha 被拒」「过期 sha 被拒」「冲突后内容没被覆盖」，再让两台设备经真 `createSync` 收敛，跑完删掉仓库。实测与限制见 `docs/Git仓库后端-2026-12-02.md`。
+
+不想写代码也能试：调试台侧栏「用 Git 仓库」填表即可连上，面板显示「Git 仓库 · CAS 写前校验」；`npm run shot:console:repo` 会自动建临时仓库、走界面填表、真同步一次、断言远端有 `lease.json` 与快照，然后删仓库，截图 `docs/img/console-repo-cas.png`。
 
 ## 4.8 该选哪个后端（不自动切）
 
