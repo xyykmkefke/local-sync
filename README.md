@@ -167,8 +167,11 @@ Gist 的硬约束（内容 ≥ 约 1MB 会被截断）是这层的起因。默�
 
 `app/` 是一个可安装的 PWA：清单 CRUD、同步状态面板、后端切换（localStorage 当「云」/ 真 Gist / 真 Git 仓库）、日志。**断网也能打开并继续编辑**，改动进待推队列、回网按序补齐。两个标签页各写几条就能看着它们收敛——一条走 BroadcastChannel（零往返），一条走完整同步引擎。默认引擎是 **Yjs**（不带 wasm，见 §4.5），`?engine=loro` 切到 Loro。
 
+线上版（GitHub Pages）就是同一个 `app/`：<https://xyykmkefke.github.io/local-sync/app/>，`npm run shot:pages` 会验「起来了 / 同步成功 / 断网还能重开」。
+
 ```bash
 npm run app             # http://127.0.0.1:5173/app/index.html
+npm run shot:pages      # 线上验收：SW 接管 + 同步 + 断网重载，截图 docs/img/pages-demo*.png
 npm run shot:console    # Edge 双标签页 + 断网重开 + 回网补同步，自动截图并断言
 npm run shot:console:queue  # 断网写 3 条 → 队列攒 3 条 → 回网自动补齐 → 队列归零
 npm run shot:console:quota  # 把 localStorage 填满 → 加大记录 → 面板红字警告 → 清空间后恢复
@@ -303,6 +306,7 @@ await sync.syncOnce()
 ## 6. 日期
 
 创建 2026-12-01，最后更新 2026-12-02。
+
 
 
 
