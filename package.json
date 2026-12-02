@@ -131,7 +131,7 @@
   },
   "devDependencies": {
     "playwright": "^1.65.1",
-    "typescript": "5.6"
+    "typescript": "7.0"
   },
   "repository": {
     "url": "git+https://github.com/xyykmkefke/local-sync.git",
