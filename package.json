@@ -21,6 +21,7 @@
     "./doc/loro": "./src/doc/loro.js",
     "./doc/yjs": "./src/doc/yjs.js",
     "./backends/gist": "./src/backends/gist.js",
+    "./backends/repo": "./src/backends/repo.js",
     "./backends/file": "./src/backends/file.js",
     "./backends/memory": "./src/backends/memory.js",
     "./backends/fake": "./src/backends/fake.js",
@@ -59,7 +60,8 @@
     "probe:engine": "node tools/probe-default-engine.mjs",
     "shot:console:queue": "node tools/shot-console-offline-queue.mjs",
     "shot:console:quota": "node tools/shot-console-quota.mjs",
-    "scan:public": "node tools/scan-public.mjs"
+    "scan:public": "node tools/scan-public.mjs",
+    "probe:repo": "node tools/repo-probe.mjs"
   },
   "dependencies": {
     "loro-crdt": "1.19.1",
