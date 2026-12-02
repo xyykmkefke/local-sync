@@ -15,6 +15,7 @@ test('包入口导出必需符号', () => {
     'createGistBackend', 'createFileBackend', 'MemoryBackend', 'createFakeBackend',
     'createRetryLoop', 'shouldRetry', 'nextDelayMs',
     'createTabLink', 'getOrCreatePeerId', 'docKeyFor', 'cloudPrefixFor', 'importRows',
+    'resolveEngineName', 'createOutbox',
   ]
   for (const k of required) assert.ok(k in api, `包入口缺少 ${k}`)
   assert.equal(typeof api.createSync, 'function')

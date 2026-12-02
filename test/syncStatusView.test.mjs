@@ -84,3 +84,23 @@ test('UI：没报错但确实让过（对方占租约）→ 也要说明，不�
   assert.match(v.hint, /BUSY/)
   assert.equal(v.meta.find((m) => m.key === 'retry').value, '2 次')
 })
+
+test('UI：待推队列有货 → 面板显示「3 条」，并说明这些改动没丢', () => {
+  const v = deriveView({ phase: 'idle', pending: 3, lastSyncAt: now }, { now })
+  assert.equal(v.meta.find((m) => m.key === 'pending').value, '3 条')
+  assert.match(v.hint, /3 条改动在队列里等推送/)
+  assert.match(v.hint, /离线时等回网/)
+})
+
+test('UI：队列空 → 待推显示 —，不占一行废话', () => {
+  const v = deriveView({ phase: 'idle', pending: 0, lastSyncAt: now }, { now })
+  assert.equal(v.meta.find((m) => m.key === 'pending').value, '—')
+  assert.equal(v.hint ?? null, null)
+})
+
+test('UI：报错时优先说错误，不被「待推几条」的提示盖掉', () => {
+  const v = deriveView({ phase: 'error', pending: 2, lastError: { code: 'READBACK_MISMATCH', message: '读回校验不符' } }, { now })
+  assert.match(v.hint, /READBACK_MISMATCH/)
+  assert.equal(v.hint.includes('在队列里等推送'), false)
+  assert.equal(v.meta.find((m) => m.key === 'pending').value, '2 条')
+})
