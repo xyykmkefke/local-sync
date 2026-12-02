@@ -39,7 +39,7 @@ fs.mkdirSync(OUT, { recursive: true })
 const report = { steps: [], errors: [] }
 const { chromium } = await import('playwright')
 const { server, port } = await serve()
-const url = `http://127.0.0.1:${port}/app/index.html`
+const url = `http://127.0.0.1:${port}/app/index.html?engine=loro` // 这份验收跑 Loro 路径，显式钉住（默认已是 Yjs）
 
 let browser
 try {

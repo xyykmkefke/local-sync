@@ -20,7 +20,7 @@ const server = http.createServer((req, resp) => {
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const port = server.address().port
-const base = `http://127.0.0.1:${port}/app/index.html?auto=0&chunk=20000`
+const base = `http://127.0.0.1:${port}/app/index.html?engine=loro&auto=0&chunk=20000`
 
 const token = process.env.GITHUB_TOKEN
 if (!token) { console.error('需要 GITHUB_TOKEN'); process.exit(1) }

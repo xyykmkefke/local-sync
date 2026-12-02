@@ -1,5 +1,6 @@
-// Yjs 引擎验收：同一条调试台链路，?engine=yjs 走纯 JS 路径。
-// 要证明三件事：① 全程没碰 4.2MB wasm ② 双标签 + 本地「云」照样收敛 ③ 断网也能打开、能写（不依赖 wasm 缓存）
+// 默认引擎验收：不写 ?engine=，走「全新浏览器上下文」这条真实首访路径，证明默认就是 Yjs。
+// 要证明四件事：① 默认解析出 yjs（不是参数硬塞的）② 全程没碰 4.2MB wasm ③ 双标签 + 本地「云」照样收敛
+// ④ 断网也能打开、能写（不依赖 wasm 缓存）。任一条不满足就以非 0 退出，别只打一份报告。
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -40,7 +41,7 @@ fs.mkdirSync(OUT, { recursive: true })
 const report = { steps: [], errors: [], wasmRequests: [] }
 const { chromium } = await import('playwright')
 const { server, port } = await serve()
-const url = `http://127.0.0.1:${port}/app/index.html?engine=yjs&auto=0`
+const url = `http://127.0.0.1:${port}/app/index.html?auto=0` // 不写 engine：验的就是默认值
 
 let browser
 try {
@@ -125,9 +126,29 @@ try {
     wasmRequests: report.wasmRequests,
     count: report.wasmRequests.length,
   })
+
+  // 只打报告不算验收：这里把「默认是 yjs / 没碰 wasm / 无报错 / 断网可写」做成硬判据。
+  const engineStep = report.steps.find((s) => s.step === '引擎确实是 yjs')
+  const offlineStep = report.steps.find((s) => s.step === '刷新 + 断网重开')
+  report.verdict = {
+    defaultEngineIsYjs: engineStep?.engine === 'yjs' && engineStep?.needsWasm === false,
+    noWasmRequested: report.wasmRequests.length === 0,
+    noPageErrors: report.errors.length === 0,
+    offlineOpenAndWrite: Boolean(offlineStep?.offlineLoaded) && (offlineStep?.offlineItems?.length ?? 0) > 0,
+    reloadKeepsItems: (offlineStep?.afterReload?.length ?? 0) > 0,
+    ok:
+      engineStep?.engine === 'yjs' &&
+      engineStep?.needsWasm === false &&
+      report.wasmRequests.length === 0 &&
+      report.errors.length === 0 &&
+      Boolean(offlineStep?.offlineLoaded) &&
+      (offlineStep?.offlineItems?.length ?? 0) > 0 &&
+      (offlineStep?.afterReload?.length ?? 0) > 0,
+  }
 } finally {
   if (browser) await browser.close()
   server.close()
 }
 
 console.log(JSON.stringify(report, null, 2))
+if (!report.verdict?.ok) process.exitCode = 1

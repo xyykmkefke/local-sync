@@ -40,7 +40,7 @@ try {
   })
 
   // ?auto=0 关掉自动同步，避免一进来就写；chunk 给个巨大的值强制单文件模式（要走 raw 的那条路径）
-  await page.goto(`http://127.0.0.1:${port}/app/index.html?auto=0&chunk=999999999`, { waitUntil: 'load' })
+  await page.goto(`http://127.0.0.1:${port}/app/index.html?engine=loro&auto=0&chunk=999999999`, { waitUntil: 'load' })
   await page.waitForFunction(() => window.__app?.ready === true, null, { timeout: 20000 })
 
   // 走真实界面路径：切到 Gist 后端，填 token/gistId，点连接

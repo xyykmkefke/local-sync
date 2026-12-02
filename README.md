@@ -139,7 +139,7 @@ Gist 的硬约束（内容 ≥ 约 1MB 会被截断）是这层的起因。默�
 
 ### 4.4 同步调试台（M3）
 
-`app/` 是一个可安装的 PWA：清单 CRUD、同步状态面板、后端切换（localStorage 当「云」/ 真 Gist）、日志。**断网也能打开并继续编辑**，回网自动补一次同步。两个标签页各写几条就能看着它们收敛——一条走 BroadcastChannel（零往返），一条走完整同步引擎。
+`app/` 是一个可安装的 PWA：清单 CRUD、同步状态面板、后端切换（localStorage 当「云」/ 真 Gist）、日志。**断网也能打开并继续编辑**，回网自动补一次同步。两个标签页各写几条就能看着它们收敛——一条走 BroadcastChannel（零往返），一条走完整同步引擎。默认引擎是 **Yjs**（不带 wasm，见 §4.5），`?engine=loro` 切到 Loro。
 
 ```bash
 npm run app             # http://127.0.0.1:5173/app/index.html
@@ -157,9 +157,9 @@ npm run probe:sw        # 逐条验证 sw.js 的 SHELL 列表是否都取得到
 - **Gist 写路径必须能退避**：并发 PATCH 会 409（`GIST_CONFLICT`），短期高频写会撞 secondary 限流 403（`RATE_LIMITED`，`/rate_limit` 却显示配额充足）。`syncOnce` 只返回状态，重试策略在调用方（调试台里是指数退避，次数会显示在面板「退避」一栏）。
 - **能分片就别赌 raw**：浏览器读 `raw_url` 本身没 CORS 问题（响应头是 `ACAO:*`），但大响应在某些网络路径上会被 HTTP/2 卡住（本机实测 2.4MB 默认超时、`--disable-http2` 下 1.09s 读完）。默认 `chunkChars=300_000` 把每个远端文件压在 Gist 截断线以下，比依赖 raw 更稳。
 
-### 4.5 想省掉 4MB wasm？换 Yjs 适配器
+### 4.5 引擎选型：默认 Yjs，Loro 按场景选
 
-Loro 的浏览器构建要加载 4.2MB wasm；Yjs 是纯 JS（vendor 后约 448 KB）。切换只需换一个适配器：
+Loro 的浏览器构建要加载 4.2MB wasm；Yjs 是纯 JS（vendor 后约 448 KB）。**调试台与库的推荐默认都是 Yjs**，切换只需换一个适配器：
 
 ```js
 import { createYjsAdapter } from 'local-sync/doc/yjs'
@@ -185,7 +185,9 @@ const adapter = createYjsAdapter(peerId)   // 同一套 apply/snapshot/version/d
 
 **最靠谱的做法是量你自己的语料**：改 `tools/measure-engine-size.mjs` 顶部的 `RECORDS`/`CHARS` 和你自己的 `make()`，跑 `npm run measure:engine` 一分钟出数，别拿我的数字替你决定。
 
-**浏览器里已经真跑过**：调试台加 `?engine=yjs`（或点标题栏的「引擎 yjs」标签切换，会记住）。切换后 `app/app.js` 用动态 import 只加载对应引擎，所以选 yjs 时那 4.2MB wasm 一次都不会被请求（验收脚本 `tools/shot-console-yjs.mjs` 直接断言 `wasmRequests: 0`）。离线也验过：断网重开照样进得去、写得进。
+**浏览器里已经真跑过**：默认就是 Yjs（不带参数打开，`window.__app.engine === 'yjs'`、`wasmRequests: 0`）。想看 Loro 加 `?engine=loro`，或点标题栏的「引擎」标签切换（选择记在 `local-sync:engine`，之后一直生效）。切换后 `app/app.js` 用动态 import 只加载对应引擎，所以 Yjs 模式下那 4.2MB wasm 一次都不会被请求（验收脚本 `tools/shot-console-yjs.mjs` 断言 `wasmRequests: 0`，不满足就以非 0 退出）。离线也验过：断网重开照样进得去、写得进。
+
+换默认不会把老用户的文档弄丢，解析顺序是：`?engine=` → 上次点过的选择 → **本地已有 Loro 快照就用 Loro** → 默认 Yjs。第三档是刻意的：直接从 Loro 默认切到 Yjs，浏览器里躺着的 `local-sync:doc` 就不再被读，界面会空掉、看起来像「笔记没了」。这条有浏览器探针（`npm run probe:engine`）逐场景断言，包括「塞一份旧 Loro 快照进去，打开后仍是 loro 且那 1 条被恢复出来」。
 
 ```bash
 npm run shot:console:yjs   # 双标签 + 本地「云」+ 刷新 + 断网重开，全程数 wasm 请求
