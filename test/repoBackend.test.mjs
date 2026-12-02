@@ -259,4 +259,42 @@ test('仓库后端：一次同步的请求数（pass 缓存 + CAS 免确认）',
   const lastLease = JSON.parse(api.files.get('lease.json').content)
   assert.equal(lastLease.owner, '', '提交那次就把租约释放掉，不再补一次释放写')
   assert.equal(lastLease.expiresAt, 0)
-})
+})
+test('快路径：本地没动、远端也没动 → 只读 2 次，不碰租约', async () => {
+  const api = makeRepoApi()
+  const backend = makeBackend(api)
+  const a = createYjsAdapter(7)
+  const s = createSync({ adapter: a, backend, owner: 'fast-a', confirmMs: 10, sleep: fastSleep })
+  a.doc.getMap('ledger').set('k', { title: '一' }); a.commit()
+  await s.syncOnce()
+  const n0 = api.calls.length
+  const r = await s.syncOnce()
+  const seq = api.calls.slice(n0).map((c) => `${c.method} ${c.path}`)
+  assert.equal(r.status, 'synced')
+  assert.equal(r.fastPath, true)
+  assert.deepEqual(seq, ['GET sync.manifest.json', 'GET sync.loro.b64'], '没有 PUT、没有租约读写')
+  assert.equal(backend.stats.puts, 3, '写入次数没有增加（首次同步的 3 次不变）')
+})
+
+test('快路径：本地没动、远端有新东西 → 2 次读就拉下来，不写任何东西', async () => {
+  const api = makeRepoApi()
+  const backend = makeBackend(api)
+  const a = createYjsAdapter(8)
+  const b = createYjsAdapter(9)
+  const sa = createSync({ adapter: a, backend, owner: 'dev-a', confirmMs: 10, sleep: fastSleep })
+  const sb = createSync({ adapter: b, backend, owner: 'dev-b', confirmMs: 10, sleep: fastSleep })
+  a.doc.getMap('ledger').set('k', { title: 'A 的' }); a.commit()
+  await sa.syncOnce()
+  await sb.syncOnce() // b 第一次同步（没有 localSha，走正常路径把 A 的拉下来）
+  a.doc.getMap('ledger').set('k2', { title: 'A 又改' }); a.commit()
+  await sa.syncOnce()
+
+  const n0 = api.calls.length
+  const r = await sb.syncOnce()
+  const seq = api.calls.slice(n0).map((c) => `${c.method} ${c.path}`)
+  assert.equal(r.status, 'synced')
+  assert.equal(r.fastPath, true, '本地没动就走快路径')
+  assert.equal(r.remoteChanged, true, '远端确实有新东西')
+  assert.deepEqual(seq, ['GET sync.manifest.json', 'GET sync.loro.b64'])
+  assert.equal(b.doc.getMap('ledger').get('k2').title, 'A 又改', '拉到了')
+})

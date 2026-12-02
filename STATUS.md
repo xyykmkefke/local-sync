@@ -125,6 +125,12 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
+- **M3 收尾二十（只读同步不再取租约：5 → 2 个请求）：完成（2026-12-02）**
+  - 缺口：`syncOnce` 一上来先取租约，可「只拉不改」根本不写任何东西——租约白拿白放（2 写 + 1 释放）。上一轮已在 `docs/Git仓库后端` §5.1 末尾记下「本轮没做」，这轮补上。
+  - 实现：`status.localSha` 记录上次同步结束时的本地指纹；`syncOnce` 先跑 `tryFastPath()`（只在 `backend.hasCas` 上启用）：本地没动过 → 先读远端 2 个 GET（不取租约）→ 本地==远端就直接结束；不等则 apply 远端，合并后一致（纯拉）也结束；其余情况丢弃预读、回落原流程，写同步仍是 6 个请求。
+  - 为什么只给 CAS 后端：Gist 之类的后端拿预读的旧 rev 去写会盖掉别人的更新（没有服务端前置条件当场 409）；所以 Gist / 文件 / localStorage 后端行为一字未改。
+  - 验收：`test/repoBackend.test.mjs` 新增 2 项直接断言请求序列——第二次无改动同步只有 `GET sync.manifest.json → GET sync.loro.b64`（`puts` 不增）；「A 改、B 只拉」`remoteChanged: true`、2 个 GET、B 真拿到新记录。测试 127 → **129 项全过**。真仓库 `probe:repo`：A 两轮累计 **8**（写 6 + 只拉 2，原 11），B 11（首次拉 5 + 写 6），`verdict.ok = true`、临时仓库已删。
+  - 边界写进文档：首次同步（进程刚起、没有 localSha）仍走 6；预读在租约外，但 manifest 是提交点、分片名带内容指纹，读到的是整版本而非半成品；预读抛错就吞掉回落正常流程。文档：README §4.7/§4.8、`docs/Git仓库后端` §3/§4/§5.2/§6/§7、门禁测试数 129。
 - **M3 收尾十九（续租 stop 的偶发窗口）：完成（2026-12-02）**
   - 起因是 CI 上 `续租：stop() 之后彻底不再写 lease.json` 偶发翻红（同一个树前一次跑是绿的）：`stop()` 只清了 `setInterval`，**已经在飞的那次续租**仍可能落地一次写，断言「立刻记录写入数」就撞上了。
   - 改法：`startAutoRenew().stop` 改成异步——置 `renewStopped`（定时器回调也会看它）、清定时器、`await` 进行中的续租；`createSync` 的 `finally` 由 `hb.stop()` 改为 `await hb.stop()`，保证释放租约前先没有续租在写。测试改为 `await hb.stop()` 后再记录写入数，语义从「stop 后不许有新写入」落到实现真能保证的那条。
