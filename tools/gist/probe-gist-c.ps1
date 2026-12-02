@@ -1,6 +1,8 @@
 # M0 探针 3c：截断阈值与 SHA256 后果（G3 门禁关键证据）
 $ErrorActionPreference = 'Continue'
-$dir = "C:\Users\ASUS\Desktop\git sample\CRDT同步库\.probe-m0"
+# 探针产物落在仓库根的 .probe-m0/（已 gitignore），不再写死本机绝对路径
+$dir = (Join-Path $PSScriptRoot "..\..\.probe-m0")
+New-Item -ItemType Directory -Force -Path $dir > $null
 Set-Location $dir
 $gid = $env:GIST_ID
 if (-not $gid) { throw '请先设置环境变量 GIST_ID（用 tools/gist/probe-gist.ps1 建的那个 gist id）' }
