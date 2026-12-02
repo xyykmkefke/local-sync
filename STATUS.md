@@ -113,6 +113,12 @@
   - 代价如实记：一次同步 **9 个请求**（6 GET + 3 PUT，含租约读写与读回；累计两轮 18），是 Gist 的 3–4 倍；每文件一个 commit → `atomicMultiWrite: false`，快照层自动走「分片逐个写、manifest 最后写当提交点」；Contents API 单文件硬顶 1MB，后端在 700k 字符处先报 `REPO_CHUNK_TOO_BIG`，不让 GitHub 静默失败。
   - 两个必要的实现细节：分片名带内容指纹，同一内容重写时文件已存在、不带 sha 会被判 422 → 读回比对一致就按幂等成功（否则 manifest 之前那次写会假冲突）；删除先 GET 拿当前 sha 再带 sha DELETE，不会无条件抹掉别人的版本。
   - 验收：`test/repoBackend.test.mjs` 8 项（假 Contents API 验 409/422/幂等/删除/超大拦截 + 真 `createSync` 两设备收敛 + 分片提交点顺序），测试 111 → **120 项全过**；真仓库探针 `probe:repo` 的 `verdict.ok = true` 且临时仓库已删。文档新增 `docs/Git仓库后端-2026-12-02.md`，README 加 §4.7（含取舍表：Gist 省请求、仓库给 CAS），门禁 G9 改口径。
+- **M3 收尾十五（仓库后端补写后校验：用 git blob sha 当凭据，零额外请求）：完成（2026-12-02）**
+  - 缺口：Gist 后端的「写后读回」是靠 PATCH 响应回显做的，仓库后端当时只看了 HTTP 200 和返回的 `content.sha`——等于「服务器说写好了就算写好」。G3 门禁在它身上是空的。
+  - 改法：Contents API 回的 `content.sha` 是 **git blob 的 SHA-1**（`sha1("blob <字节数>\0" + 内容)`）。后端导出 `gitBlobSha()`（WebCrypto 算，不引依赖），每次写入后用本地内容算一遍比对，不一致抛 `READBACK_MISMATCH` 并带 `expected` / `actual`。**不额外发 GET**，所以请求数仍是 9。
+  - 两道裁判：单测里拿真 `git hash-object --stdin` 当 oracle（含中文与 emoji、5000 字符长文三种样本）；假服务端故意回一个错 sha 时断言抛错。真仓库探针也加了这一条：首次写入返回 `dd7d2cd3c20587a62aed0d8ac8d45e29739a7935`，与本地算的一致（`blobShaMatches: true`）。
+  - 一个诚实的行为细节：校验失败时远端其实**已经写进去了**（只是报的指纹不对），所以重试要先读当前 sha 再写——这条也进了单测，避免把「校验失败」误当成「数据没了」。
+  - 测试 120 → **122 项全过**；`probe:repo` 的 `verdict.ok = true`（含 `blobShaMatches`）且临时仓库已删；门禁 G3 补上仓库后端这一路。
 - **M3 收尾七（文档口径统一）：完成（2026-12-02）**
   - `docs/M0-验证结果.md` 加 §6「2026-12-02 复核」，把被后文推翻或补强的五条列成对照表（wasm「必须接受」→ Yjs 路径 0 次 wasm 请求；raw 未测 → 定位到 HTTP/2；500 条倍率 → 换语料倍率会变；并发未验证 → 顺序接力绿/严格并发仍只退避；发布面没想过 → `smoke:pack` 已跑）。
   - 纠正一处我先前写得过满的因果：M2 里「1.4MB raw 被对端掐断（`UND_ERR_SOCKET`）」与 M3 的「浏览器 HTTP/2 卡死」**是两个不同现象**，不能断言同因；能确定的只是「本机到该 CDN 的大响应不稳定，curl 却是 0.98s」。

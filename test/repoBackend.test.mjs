@@ -3,10 +3,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createRepoBackend } from '../src/backends/repo.js'
+import { createRepoBackend, gitBlobSha } from '../src/backends/repo.js'
 import { createSync } from '../src/createSync.js'
 import { createYjsAdapter } from '../src/doc/yjs.js'
-import { contentSha } from '../src/lease.js'
 
 const fastSleep = (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 5)))
 const enc = (text) => Buffer.from(text, 'utf8').toString('base64')
@@ -17,8 +16,10 @@ function makeRepoApi({ prefix = '' } = {}) {
   const files = new Map() // path → { content, sha }
   const calls = []
   const commits = []
+  let corruptNextWrite = false
   let seq = 0
-  const shaOf = async (content) => `sha-${(await contentSha(content)).slice(0, 12)}`
+  // 模仿 GitHub：content.sha 是 git blob 的 SHA-1（不是内容 sha256）
+  const shaOf = async (content) => gitBlobSha(content)
 
   async function put(path, body) {
     const cur = files.get(path)
@@ -33,7 +34,9 @@ function makeRepoApi({ prefix = '' } = {}) {
     files.set(path, { content, sha })
     const commit = `c${++seq}`
     commits.push({ path, commit })
-    return { status: cur ? 200 : 201, json: { content: { sha, path }, commit: { sha: commit } } }
+    // 模拟「写进去了，但远端报告的内容指纹不对」——截断/代理改写都长这样
+    const echoed = corruptNextWrite ? (corruptNextWrite = false, 'f'.repeat(40)) : sha
+    return { status: cur ? 200 : 201, json: { content: { sha: echoed, path }, commit: { sha: commit } } }
   }
 
   const fetchImpl = async (url, init = {}) => {
@@ -75,7 +78,7 @@ function makeRepoApi({ prefix = '' } = {}) {
     return res(404, 'not found')
   }
 
-  return { files, calls, commits, fetchImpl }
+  return { files, calls, commits, fetchImpl, corruptNextWriteOnce() { corruptNextWrite = true } }
 }
 
 const makeBackend = (api, extra = {}) =>
@@ -202,4 +205,29 @@ test('仓库后端：大快照走分片，manifest 最后写（非原子后端�
   assert.equal(puts.at(-1), 'lease.json', '最后一步是租约确认')
   const back = await backend.read('sync.manifest.json')
   assert.equal(JSON.parse(back.content).chunkChars, 400)
+})
+
+test('写后校验：结算的 blob sha 必须与本地算的一致（用真实 git 当裁判）', async () => {
+  const { execFileSync } = await import('node:child_process')
+  for (const sample of ['hello', '含中文与 emoji ✅', 'x'.repeat(5000)]) {
+    const oracle = execFileSync('git', ['hash-object', '--stdin'], { input: sample, encoding: 'utf8' }).trim()
+    assert.equal(await gitBlobSha(sample), oracle, `与 git hash-object 不一致：${sample.slice(0, 12)}`)
+  }
+})
+
+test('写后校验：远端回的内容指纹不对 → READBACK_MISMATCH，不当成功', async () => {
+  const api = makeRepoApi()
+  const b = makeBackend(api)
+  api.corruptNextWriteOnce()
+  await assert.rejects(
+    () => b.write('sync.loro.b64', 'supposed-to-be-this'),
+    (e) => e.code === 'READBACK_MISMATCH' && e.file === 'sync.loro.b64' && e.actual === 'f'.repeat(40),
+    '服务器报的 blob sha 与本地不一致时必须报错',
+  )
+  // 远端其实已经写进去了（只是报的指纹不对），所以重试要先读当前 sha 再写——
+  // 这也说明「读回校验失败」不是数据没了，而是「不能当这次同步成功」
+  const cur = await b.read('sync.loro.b64')
+  assert.equal(cur.content, 'supposed-to-be-this')
+  const ok = await b.write('sync.loro.b64', 'next-write', { baseSha: cur.sha })
+  assert.equal(ok.sha, await gitBlobSha('next-write'))
 })
