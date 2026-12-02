@@ -102,6 +102,8 @@ createSync({ adapter, backend, owner: 'device-a', chunkChars: 300_000 })
 
 Gist 的硬约束（内容 ≥ 约 1MB 会被截断）是这层的起因。默认阈值把每个远端文件压在截断线之下；超过截断线的历史文件走 `raw_url` 兜底，失败时报 `RAW_FETCH_FAILED`。
 
+**两个默认值不一样，是有意的**：库默认 `chunkChars: 300_000`（给 1MB 截断线留约 3 倍余量）；调试台 `app/app.js` 默认 `CHUNK_CHARS = 50_000`，因为演示希望「随手写几万字就能看到分片」，否则得先凑到 30 万字符才触发。`?chunk=N` 可覆盖，**N ≤ 1000 会被忽略**（回落 50k，防止手滑写个 10 把每片切成渣）。
+
 ### 4.3 同步状态面板
 
 ```html
