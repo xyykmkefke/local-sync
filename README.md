@@ -141,19 +141,37 @@ npm run probe:sw        # 逐条验证 sw.js 的 SHELL 列表是否都取得到
 
 ### 4.5 想省掉 4MB wasm？换 Yjs 适配器
 
-Loro 的浏览器构建是 4.2MB wasm，换来的是更小的快照。如果目标是很轻的 PWA、且能接受更大的快照，可以直接换 Yjs（纯 JS，无 wasm）：
+Loro 的浏览器构建要加载 4.2MB wasm；Yjs 是纯 JS（vendor 后约 448 KB）。切换只需换一个适配器：
 
 ```js
-import { createYjsAdapter } from './src/doc/yjs.js'
+import { createYjsAdapter } from 'local-sync/doc/yjs'
 const adapter = createYjsAdapter(peerId)   // 同一套 apply/snapshot/version/deltaSince/state/size
 ```
 
-同步层一行都不用改：`createSync` 只认这 6 个方法。两种实现跑同一套契约测试（`test/adapter-contract.test.mjs`，9 项）。实测 500 条记录的快照：**Loro 14,337 B / Yjs 23,786 B（Yjs 是 1.66 倍）**——用体积换「不需要 wasm」。另一份语料（200 条更长的中文记录，`npm run smoke:pack` 里跑的那份）是 **6,362 B vs 17,814 B（2.8 倍）**：倍率随记录长度变化，别把某一个数字当常数。
+同步层一行都不用改：`createSync` 只认这 6 个方法。两种实现跑同一套契约测试（`test/adapter-contract.test.mjs`，9 项）。
+
+**体积这件事，我之前给过一个错结论，这里改掉**：早期我说「Loro 快照约是 Yjs 的 0.4–0.6 倍」，那是用**低熵语料**（`第 i 条`、重复片段）量的——Loro 的 snapshot 带压缩，重复内容自然小。换成三档语料重测（`npm run measure:engine`，完整表在 `docs/引擎体积实测-2026-12-02.md`）：
+
+| 语料（500 条） | Loro | Yjs | Yjs/Loro |
+|---|---|---|---|
+| 高熵（随机 id / base64 片段，60 字符） | 73,118 B | 44,832 B | **0.61**（Yjs 更小） |
+| 自然语言（词汇重复、句子不同，60 字符） | 83,858 B | 86,053 B | **1.03**（基本持平） |
+| 低熵（模板化，60 字符） | 15,012 B | 62,832 B | **4.19**（Loro 更小） |
+
+所以选引擎别再按「谁体积小」一刀切，按场景：
+
+- **笔记 / 待办 / 自然语言（多数情况）→ Yjs**：体积基本持平，还省掉 4.2MB wasm。
+- **大量 id、token、已压缩数据 → Yjs**：高熵内容它反而小 25–46%。
+- **模板化数据（报表、导出、固定字段）→ Loro**：压缩能把体积压到 Yjs 的 1/2–1/12。
+- **需要版本向量 / `frontiers()` 回滚 / 可读历史 → Loro**：这是功能差异，不是体积问题。
+
+**最靠谱的做法是量你自己的语料**：改 `tools/measure-engine-size.mjs` 顶部的 `RECORDS`/`CHARS` 和你自己的 `make()`，跑 `npm run measure:engine` 一分钟出数，别拿我的数字替你决定。
 
 **浏览器里已经真跑过**：调试台加 `?engine=yjs`（或点标题栏的「引擎 yjs」标签切换，会记住）。切换后 `app/app.js` 用动态 import 只加载对应引擎，所以选 yjs 时那 4.2MB wasm 一次都不会被请求（验收脚本 `tools/shot-console-yjs.mjs` 直接断言 `wasmRequests: 0`）。离线也验过：断网重开照样进得去、写得进。
 
 ```bash
 npm run shot:console:yjs   # 双标签 + 本地「云」+ 刷新 + 断网重开，全程数 wasm 请求
+npm run measure:engine     # 三档语料 × 四档条数 × 三档长度，量快照字节
 npm run vendor:yjs         # 重新生成 app/vendor/yjs（改了依赖才需要；--check 只校验）
 ```
 
