@@ -1,6 +1,6 @@
 - 状态:进行中
 - 创建日期:2026-12-01
-- 最后更新:2026-12-01
+- 最后更新:2026-12-02
 - 一句话说明:把 Loro/Yjs 文档同步到用户自有 Gist/Git/文件的后端层，不依赖自建服务器。
 - 归档原因(仅已归档时填):—
 
@@ -125,7 +125,13 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
-- **M3 收尾二十一（有 CAS 就不需要租约：写 6 → 3 个请求、3 → 1 个 commit）：完成（2026-12-02）**
+- **M3 收尾二十二（仓库转 public）：完成（2026-12-02）**
+  - 用户拍板转公开。转之前把**历史**也扫了一遍（不只工作区）：45 个提交逐棵树 `git grep` token 前缀（`ghp_` / `github_pat_` / `gho_` / `ghs_`）与家目录绝对路径，命中的只有占位符和测试夹具（`app/index.html` 的 `ghp_…` 输入框提示、`test/scan-public.test.mjs` 里合成的假 token），没有真 token；历史里的 gist 引用全是模板（`gist.github.com/$gid`、`api.github.com/gists/${gistId}`），没有真 id。
+  - 唯一可能带 token 的旧截图也查了：`docs/img/console-repo-cas.png` 的首版（`c8f1d61`）导出到临时目录看图确认，token 框是掩码点，不是明文。
+  - 动作：`PATCH /repos` 设 `private=false`、补 description 与 homepage；`PUT /topics` 打六个标签（crdt / yjs / loro / gist / offline-first / local-first）。
+  - 验证：匿名 `api.github.com/repos/...` 返回 `"private": false` / `"visibility": "public"`；匿名取 raw README 得 200；`git -c credential.helper= clone --depth 1` 成功——说明不是靠本机凭据过的。没有改写任何历史。
+  - `scan:public` 仍是 184 个已跟踪文件、0 处可疑；README §2 记下公开日期与验证方式。
+- **M3 收尾二十一（有 CAS 就不需要租约：写 6 → 3 个请求、3 → 1 个 commit）：完成（2026-12-02）****
   - 缺口：收尾二十结尾记着「还剩一次同步 1 个 commit」，那时一次写留 3 个（占坑租约、快照、提交并释放）。原本以为只能改用 Git Trees/Commits API 自己拼 tree，但那要重写并发语义、分片与删除，代价大于收益。
   - 换角度：租约是给「写侧没有前置条件」的后端补的互斥；仓库后端的写入本身就带 `sha`——读到 A、写时别人已写 B，当场 409。服务端能当场判输赢，再维护 `lease.json` 就是重复劳动（还额外 2 次 PUT、2 个 commit、一套过期/续租）。于是 `createSync` 对 `hasCas` 后端整个跳过租约：不 acquire、不心跳、不 prepareCommit、不 release；撞 409 自动重读远端、合并、再写一次（最多重试 2 次，40 / 80ms 退避），两次都撞才抛错，本地改动仍留在本地。
   - 结果：首写 `GET manifest → GET 快照 → PUT 快照` = **3 请求 / 1 个 commit**；本机与远端都没动 **2 请求**；拉到别人改动并落地 **5**（快路径 2 + 落地 3，`apply` 后本地重编码字节与远端不同，要写一次归一）。无 CAS 后端（Gist / 文件 / localStorage）一行未改，仍走「租约 + 写后读回」。
@@ -187,5 +193,6 @@
 ## 范围变更记录
 
 - 2026-12-01：立项依据纠偏（「Loro 官方称网络层/持久化层为社区空白」查无原文），切口收窄为「用户自有 Git/Gist 当后端」。详见 `docs/M0-验证结果.md` 的复核对照表。
+
 
 
