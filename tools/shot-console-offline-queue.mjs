@@ -63,7 +63,11 @@ try {
     items: window.__app.items().length,
     lastAt: window.__app.status().last?.at ?? null,
     statusPending: window.__app.status().pending,
-    panelPending: [...document.querySelectorAll('sync-status *')].map((n) => n.textContent).join(' ').includes('3 条'),
+    // 面板在 shadow DOM 里：要从 shadowRoot 读，document.querySelectorAll('sync-status *') 永远拿不到
+    panelPending: (() => {
+      const meta = document.querySelector('sync-status')?.shadowRoot?.querySelector('.meta')
+      return (meta?.textContent ?? '').includes('待推 3 条')
+    })(),
   }))
   report.steps.push({ step: '断网写 3 条 → 队列 3、未发起同步', ...offline, lastUnchanged: offline.lastAt === before.lastAt })
   await page.screenshot({ path: path.join(OUT, 'console-offline-queue.png'), fullPage: false })

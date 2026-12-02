@@ -104,3 +104,22 @@ test('UI：报错时优先说错误，不被「待推几条」的提示盖掉', 
   assert.equal(v.hint.includes('在队列里等推送'), false)
   assert.equal(v.meta.find((m) => m.key === 'pending').value, '2 条')
 })
+
+test('UI：本地快照写不进 → 红色提示「刷新可能丢改动」，比「同步慢」优先', () => {
+  const v = deriveView({ phase: 'idle', lastSyncAt: now, localPersist: 'failed', localPersistBytes: 3_100_000, pending: 2 }, { now })
+  assert.equal(v.tone, 'bad')
+  assert.match(v.hint, /写不进 localStorage/)
+  assert.match(v.hint, /刷新可能丢/)
+  assert.equal(v.hint.includes('在队列里等推送'), false, '配额警告要压过「排队等推送」这句')
+})
+
+test('UI：提示条颜色分级——「排队/让过」是黄，「出错/存不下」才是红', () => {
+  const pending = deriveView({ phase: 'idle', lastSyncAt: now, pending: 3 }, { now })
+  assert.equal(pending.hintTone, 'wait')
+  const error = deriveView({ phase: 'error', lastError: { code: 'READBACK_MISMATCH', message: '读回不符' } }, { now })
+  assert.equal(error.hintTone, 'bad')
+  const quota = deriveView({ phase: 'idle', lastSyncAt: now, localPersist: 'failed' }, { now })
+  assert.equal(quota.hintTone, 'bad')
+  const quiet = deriveView({ phase: 'idle', lastSyncAt: now }, { now })
+  assert.equal(quiet.hintTone, null)
+})

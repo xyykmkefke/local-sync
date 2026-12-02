@@ -94,6 +94,12 @@
   - 可观测：`sync.status.pending` / `pendingSince`，面板多一列「待推」，队列非空时给一句「N 条改动在队列里等推送」；报错时错误优先，不被这句盖掉（拿掉视图里 hint 的覆盖顺序）。
   - 验收 `npm run shot:console:queue`（`tools/shot-console-offline-queue.mjs`，硬判据非 0 退出）：断网写 3 条 → `pending: 3`、队列 kind 是三条「加了一条」、`last.at` 与开局一致（证明一次同步都没发起）、面板显示「待推 3 条」；回网 → 自动补齐、`pending: 0`、日志「回网补齐：3 条待推改动已按序推上去」、本地「云」2 key / 583 B；刷新后队列仍 0、3 条都在。截图 `console-offline-queue.png`、`console-offline-queue-after.png`。
   - 踩坑与防回归：新增 `src/outbox.js` 忘了加进 `sw.js` 的 SHELL，**在线正常、断网整个应用起不来**（`window.__app` 直接不存在，`shot:console:yjs` 的断网步骤当场变红）。新增 `test/sw-shell.test.mjs`：从 `app/app.js` 顺着相对 import 走完整张图，逐个对 SHELL，漏一个就红；SW 版本升 v10（SHELL 67 条，`probe:sw` 全可达）。测试 96 → **106 项全过**。
+- **M3 收尾十二（本地配额满了必须喊出来）：完成（2026-12-02）**
+  - 起因：`persistDoc()` 原来把 `QuotaExceededError` 整个吞掉，注释写「存不下就算了，不影响内存里的文档」。这在离线优先的应用里是错的——改动只在内存里，一刷新就没了，而界面还显示一切正常。
+  - 改法：写失败记 `sync.status.localPersist = 'failed'` + `localPersistBytes`，日志只写一次（不刷屏），面板红字「本地快照写不进 localStorage（约 N KB）：刷新可能丢未同步的改动，先让它同步成功」；写成功后清回 `ok` 并补「本地快照又能存下了」。视图优先级：同步错误 > 配额警告 > 「N 条等推送」。
+  - 验收 `npm run shot:console:quota`（硬判据）：填满 localStorage（51 条 × 100KB = 5,222,400 字符后抛 `QuotaExceededError`）→ 加 1.2MB 随机记录（Yjs 不压缩，快照 base64 后 1,600,076 字符）→ 写入失败、`localPersist: failed`、面板红字出现、待推 1 条仍在；清空间 + 重新持久化 → `ok`、日志「又能存下了」、1.2MB 文档落盘。截图 `console-quota.png` / `console-quota-after.png`。
+  - 断言本身的坑：面板是 shadow DOM，`document.body.innerText` 读不到 `.hint`，第一版 `panelWarns` 假阴性；改成从 `shadowRoot` 取，同时把收尾十一那个面板断言也一并修正。
+  - 口径备注：Chromium 系 `localStorage` 上限约 5MB（按字符），iOS Safari 更紧且私密模式直接抛——所以这条警告在真机比桌面更常触发；真机仍没测，只是把「失败必须可见」钉住了。测试 106 → **108 项全过**（视图新增配额用例 + 提示条红/黄分级）。顺带把提示条配色分开了：以前只要是提示就染红，连「3 条在队列里等推送」也红得像故障；现在只有同步错误与配额写失败是红，排队/让路是黄。
 - **M3 收尾七（文档口径统一）：完成（2026-12-02）**
   - `docs/M0-验证结果.md` 加 §6「2026-12-02 复核」，把被后文推翻或补强的五条列成对照表（wasm「必须接受」→ Yjs 路径 0 次 wasm 请求；raw 未测 → 定位到 HTTP/2；500 条倍率 → 换语料倍率会变；并发未验证 → 顺序接力绿/严格并发仍只退避；发布面没想过 → `smoke:pack` 已跑）。
   - 纠正一处我先前写得过满的因果：M2 里「1.4MB raw 被对端掐断（`UND_ERR_SOCKET`）」与 M3 的「浏览器 HTTP/2 卡死」**是两个不同现象**，不能断言同因；能确定的只是「本机到该 CDN 的大响应不稳定，curl 却是 0.98s」。

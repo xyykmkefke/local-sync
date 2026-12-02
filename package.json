@@ -56,7 +56,8 @@
     "smoke:pack": "node tools/smoke-pack.mjs",
     "measure:engine": "node tools/measure-engine-size.mjs",
     "probe:engine": "node tools/probe-default-engine.mjs",
-    "shot:console:queue": "node tools/shot-console-offline-queue.mjs"
+    "shot:console:queue": "node tools/shot-console-offline-queue.mjs",
+    "shot:console:quota": "node tools/shot-console-quota.mjs"
   },
   "dependencies": {
     "loro-crdt": "1.19.1",

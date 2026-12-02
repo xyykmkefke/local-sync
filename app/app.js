@@ -49,12 +49,29 @@ const DOC_KEY = docKeyFor(ENGINE)
 // 待推队列：本地每改一次就记一条，离线时攒着、回网按序补推。
 // 按引擎分开（两套数据空间不能共用一条队列，否则 ack 会把别人的条目吃掉）。
 const outbox = createOutbox({ storage: localStorage, key: `local-sync:outbox:${ENGINE}` })
+// 本地快照写不进去时的状态：以前是 catch 掉当没事（离线优先的 PWA 里这很危险——
+// 改动只在内存里，一刷新就没了）。现在记下来给面板与 __app 读，并在恢复时清掉。
+let localPersistFailed = false
+let localPersistBytes = 0
 function persistDoc() {
+  const encoded = bytesToBase64(adapter.snapshot())
   try {
-    localStorage.setItem(DOC_KEY, bytesToBase64(adapter.snapshot()))
-  } catch {
-    /* 存不下就算了，不影响内存里的文档 */
+    localStorage.setItem(DOC_KEY, encoded)
+    if (localPersistFailed) log('本地快照又能存下了（之前配额不够）')
+    localPersistFailed = false
+    localPersistBytes = encoded.length
+  } catch (e) {
+    localPersistBytes = encoded.length
+    if (!localPersistFailed) {
+      log(`本地快照写不进 localStorage（${e?.name ?? 'QuotaExceeded'}，约 ${Math.round(encoded.length / 1024)} KB）：刷新会丢未同步的改动，先让它同步成功`)
+    }
+    localPersistFailed = true
   }
+  if (sync) {
+    sync.status.localPersist = localPersistFailed ? 'failed' : 'ok'
+    sync.status.localPersistBytes = localPersistBytes
+  }
+  refreshPanel()
 }
 function restoreDoc() {
   const saved = localStorage.getItem(DOC_KEY)
@@ -412,6 +429,15 @@ window.__app = {
   pending: () => outbox.size(),
   outboxItems: () => outbox.list(),
   drain: () => drain(),
+  // 验收脚本要造「本地配额满」的场景：在页面里生成大文本再走真实 commitAndShare
+  addGenerated: (text) => {
+    mutating = true
+    adapter.put('i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), { text, at: Date.now() })
+    mutating = false
+    commitAndShare('加了一条大记录')
+    return text.length
+  },
+  repersist: () => { persistDoc(); return { localPersist: sync.status.localPersist, bytes: sync.status.localPersistBytes } },
   peers: () => link.peers(),
   rawSync: async () => {
     const r = await sync.syncOnce() // 不重试，自动化测试用来数尝试次数
