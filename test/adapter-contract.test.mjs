@@ -72,14 +72,38 @@ for (const [name, make] of IMPLS) {
   })
 }
 
-test('对比：500 条记录的快照字节数（Loro vs Yjs）', () => {
-  const build = (make) => {
-    const a = make(99)
-    for (let i = 0; i < 500; i++) put(a, `k${i}`, { title: `第 ${i} 条`, at: 1_760_000_000_000 + i })
-    return a.snapshot().length
+test('对比：快照字节数取决于语料里的重复度（Loro 压缩，Yjs 不压缩）', () => {
+  // 这份对比以前只喂一种语料（`第 i 条`，高度重复），于是得出「Loro 0.4–0.6 倍」，
+  // 被当成通用结论写进了 README。真实数据里的重复度差别很大，所以两种语料都量：
+  // ① 低熵（模板化、句式重复）② 高熵（每条都不同、接近自然语言熵的上限）
+  const randomText = (seed, chars) => {
+    const A = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+    let s = (seed * 2654435761) % 4294967296
+    let out = ''
+    for (let i = 0; i < chars; i++) {
+      s ^= s << 13; s >>>= 0
+      s ^= s >> 17; s >>>= 0
+      s ^= s << 5; s >>>= 0
+      out += A[s % A.length]
+    }
+    return out
   }
-  const loro = build((id) => createLoroAdapter(id))
-  const yjs = build((id) => createYjsAdapter(id))
-  console.log(`\n500 条快照：Loro ${loro} B / Yjs ${yjs} B（Yjs 是 Loro 的 ${(yjs / loro).toFixed(2)} 倍）`)
-  assert.ok(loro > 0 && yjs > 0)
+  const corpora = {
+    低熵: (i) => `第 ${i} 条待办，内容基本一样`,
+    高熵: (i) => randomText(i + 1, 60),
+  }
+  const out = []
+  for (const [label, make] of Object.entries(corpora)) {
+    const bytes = (adapter) => {
+      for (let i = 0; i < 500; i++) put(adapter, `k${i}`, { title: make(i), at: 1_760_000_000_000 + i })
+      return adapter.snapshot().length
+    }
+    const loro = bytes(createLoroAdapter(99))
+    const yjs = bytes(createYjsAdapter(98))
+    out.push(`${label}: Loro ${loro} B / Yjs ${yjs} B（Yjs 是 ${(yjs / loro).toFixed(2)} 倍）`)
+    assert.ok(loro > 0 && yjs > 0)
+  }
+  console.log('\n500 条快照，语料不同结论不同 —— ' + out.join('；'))
+  // 两条语料下「谁更小」可以不同，但两家都必须产出非空快照
+  assert.ok(out.length === 2)
 })

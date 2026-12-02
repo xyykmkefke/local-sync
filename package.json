@@ -52,7 +52,8 @@
     "probe:raw": "node tools/probe-raw-bisect.mjs",
     "count:migration": "node tools/count-migration.mjs",
     "test": "node --test",
-    "smoke:pack": "node tools/smoke-pack.mjs"
+    "smoke:pack": "node tools/smoke-pack.mjs",
+    "measure:engine": "node tools/measure-engine-size.mjs"
   },
   "dependencies": {
     "loro-crdt": "1.19.1",
