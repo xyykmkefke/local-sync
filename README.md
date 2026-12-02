@@ -10,7 +10,7 @@
 
 **进行中 · M0/M1/M2/M3 已落地**（2026-12-01，2026-12-02 收尾）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
 
-这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：124 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。
+这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：127 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。
 
 ## 3. 依赖与运行环境
 
@@ -250,7 +250,7 @@ const sync = createSync({ adapter: createYjsAdapter(peerId), backend, owner: '�
 await sync.syncOnce()
 ```
 
-代价要看清：**一次同步约 9 个请求**（6 GET + 3 PUT，含租约与读回），是 Gist 的 3–4 倍；多文件也做不到原子提交，靠「manifest 最后写」当提交点；Contents API 单文件硬顶 1MB，后端在 700k 字符处先报 `REPO_CHUNK_TOO_BIG`。所以选型不是「谁更好」，而是按写者数量走：单写者小快照用 Gist 省请求，多写者要硬保证用仓库。
+代价要看清：**一次同步 6 个请求**（3 GET + 3 PUT：租约、manifest 探测、单体快照各读一次；租约、快照、「提交并释放」各写一次），比 Gist 有变更时的 5 个只多 1 个；但多文件仍做不到原子提交，靠「manifest 最后写」当提交点，一次同步会留 3 个 commit（不是 4 个：释放并进了提交那次写）。Contents API 单文件硬顶 1MB，后端在 700k 字符处先报 `REPO_CHUNK_TOO_BIG`。所以选型不是「谁更好」，而是按写者数量走：单写者小快照用 Gist 省一个请求，多写者要硬保证用仓库。
 
 写后校验不额外花请求：Contents API 回的 `content.sha` 是 **git blob 的 SHA-1**（`sha1("blob <字节数>\0" + 内容)`），本地算一遍比对，不一致就报 `READBACK_MISMATCH`——截断、代理改写、服务端异常都会在这里现形，而不是等下次读到坏数据。
 
@@ -262,8 +262,8 @@ await sync.syncOnce()
 
 | 场景 | 选哪个 | 依据 |
 |---|---|---|
-| 一台设备，或多人但不同时编辑 | Gist | 一次同步 2–3 请求，多文件一次 PATCH 原子，租约够用 |
-| 多设备可能同时写、不能接受任何丢更新 | 仓库后端 | `sha` 前置条件（409/422）+ 写后 blob sha 校验，代价约 9 请求 |
+| 一台设备，或多人但不同时编辑 | Gist | 一次同步 4–5 请求（无变更 4、有变更 5），多文件一次 PATCH 原子，租约够用 |
+| 多设备可能同时写、不能接受任何丢更新 | 仓库后端 | `sha` 前置条件（409/422）+ 写后 blob sha 校验，代价一次同步 6 请求 |
 | 已有私有仓库、不想再建 gist | 仓库后端 | 快照放 `basePath` 子目录，与源码共存 |
 | 单机、离线演示 | 文件后端 | 零网络 |
 

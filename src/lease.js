@@ -54,14 +54,19 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
       acquiredAt: now(),
     }
     await backend.write(LEASE_FILE, JSON.stringify(next), { baseSha: sha })
-    // 关键：写后等一小会儿再读回。并发抢占时后写者会覆盖，读回能发现自己已被顶掉。
-    await sleep(confirmMs)
-    const { lease: seen } = await read(true) // 确认必须用新数据，不能吃缓存
-    if (!seen || seen.owner !== owner || seen.nonce !== nonce) {
-      return { ok: false, reason: 'lost-confirm', holder: seen?.owner ?? null }
+    // 关键：非 CAS 后端写后要等一小会儿再读回——并发抢占时后写者会覆盖，读回能发现自己被顶掉。
+    // 有 CAS 的后端不需要这一步：那次写本身带 baseSha，抢输的一方当场 409，不存在「都以为拿到了」。
+    if (!backend.hasCas) {
+      await sleep(confirmMs)
+      const { lease: seen } = await read(true) // 确认必须用新数据，不能吃缓存
+      if (!seen || seen.owner !== owner || seen.nonce !== nonce) {
+        return { ok: false, reason: 'lost-confirm', holder: seen?.owner ?? null }
+      }
+      held = seen
+      return { ok: true, lease: seen }
     }
-    held = seen
-    return { ok: true, lease: seen }
+    held = next
+    return { ok: true, lease: next, confirmedByCas: true }
   }
 
   /** 续租：只允许自己续，且不允许缩短 */
@@ -102,16 +107,19 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
    * 组装「提交租约」的条目但不立刻写：交给 snapshotStore 与快照合并进同一次 PATCH。
    * 返回的 entry 直接丢给 backend.writeMany 或 store.write(bytes, { leaseEntry })。
    */
-  async function prepareCommit(snapshotSha) {
+  async function prepareCommit(snapshotSha, { releaseAfter = false } = {}) {
     if (!held) return { ok: false, reason: 'not-holding' }
     const { lease: cur, sha } = await read()
     if (cur && cur.nonce !== held.nonce) {
       held = null
       return { ok: false, reason: 'lost-lease' }
     }
-    const next = { ...held, snapshotSha }
+    // releaseAfter：把「释放」并进这次提交写。反正提交完就要释放，
+    // 分两次写等于多一个 commit（Gist 多一个 revision、仓库多一条历史），纯噪声。
+    const released = { owner: '', nonce: '', expiresAt: 0, snapshotSha, releasedAt: now() }
+    const next = releaseAfter ? released : { ...held, snapshotSha }
     const entry = { name: LEASE_FILE, content: JSON.stringify(next), baseSha: sha ?? null }
-    entry.markHeld = () => { held = next }
+    entry.markHeld = () => { held = releaseAfter ? null : next }
     return { ok: true, entry, lease: next }
   }
 

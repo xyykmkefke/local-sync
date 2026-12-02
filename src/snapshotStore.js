@@ -74,8 +74,9 @@ export function createSnapshotStore({ backend, chunkChars = 300_000 } = {}) {
       const entries = [{ name: SINGLE_FILE, content: b64, baseSha }]
       if (leaseEntry) entries.push(leaseEntry)
       const res = await backend.writeMany(entries)
-      // 从分片切回单文件时，旧 manifest 必须删掉，否则读侧仍走分片
-      await cleanup([SINGLE_FILE], { dropManifest: prevMode === 'chunked' })
+      // 只有「上一版是分片」才需要清理：否则这次只是原地覆盖单文件，没有任何东西可删。
+      // 省掉的是一次目录 GET（仓库后端上就是一次 Contents API 请求）。
+      if (prevMode === 'chunked') await cleanup([SINGLE_FILE], { dropManifest: true })
       leaseEntry?.markHeld?.()
       return { mode: 'single', sha: wholeSha, rev: res[SINGLE_FILE]?.sha ?? null, names: [SINGLE_FILE] }
     }

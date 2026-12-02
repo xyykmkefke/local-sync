@@ -235,3 +235,28 @@ test('写后校验：远端回的内容指纹不对 → READBACK_MISMATCH，不�
 test('后端能力位：仓库后端声明 hasCas=true', () => {
   assert.equal(makeBackend(makeRepoApi()).hasCas, true)
 })
+
+test('仓库后端：一次同步的请求数（pass 缓存 + CAS 免确认）', async () => {
+  const api = makeRepoApi()
+  const backend = makeBackend(api)
+  const sync = createSync({ adapter: createYjsAdapter(4), backend, owner: 'dev-count', confirmMs: 10, sleep: fastSleep })
+  sync.adapter.doc.getMap('ledger').set('k', { title: '计数用' })
+  sync.adapter.commit()
+  const r = await sync.syncOnce()
+  assert.equal(r.status, 'synced')
+  const seq = api.calls.map((c) => `${c.method} ${c.path}`)
+  // 一次同步 6 个请求：3 读（租约 / manifest 404 / 单体快照）+ 3 写（租约 / 快照 / 提交并释放）
+  assert.deepEqual(seq, [
+    'GET lease.json',
+    'PUT lease.json',
+    'GET sync.manifest.json',
+    'GET sync.loro.b64',
+    'PUT sync.loro.b64',
+    'PUT lease.json',
+  ])
+  assert.equal(backend.stats.commits, 3, '一次同步 3 个 commit，不再是 4 个')
+  assert.equal(api.commits.length, 3)
+  const lastLease = JSON.parse(api.files.get('lease.json').content)
+  assert.equal(lastLease.owner, '', '提交那次就把租约释放掉，不再补一次释放写')
+  assert.equal(lastLease.expiresAt, 0)
+})
