@@ -26,6 +26,21 @@ function decodeText(b64) {
   return new TextDecoder().decode(base64ToBytes(b64.replace(/\n/g, '')))
 }
 
+/**
+ * Git blob 的 SHA-1：`sha1("blob <字节数>\0" + 内容)`。
+ * Contents API 返回的 `content.sha` 就是这个值——所以它能当「远端确实存了这份字节」的凭据，
+ * 不需要再发一次 GET 去比对。用 WebCrypto（Node 与浏览器都有），不引依赖。
+ */
+export async function gitBlobSha(content) {
+  const bytes = new TextEncoder().encode(content)
+  const header = new TextEncoder().encode(`blob ${bytes.length}\0`)
+  const all = new Uint8Array(header.length + bytes.length)
+  all.set(header, 0)
+  all.set(bytes, header.length)
+  const digest = await crypto.subtle.digest('SHA-1', all)
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 export function createRepoBackend({
   owner,
   repo,
@@ -119,7 +134,19 @@ export function createRepoBackend({
       throw e
     }
     stats.commits++
-    return { sha: r.data?.content?.sha ?? null, commit: r.data?.commit?.sha ?? null }
+    const echoed = r.data?.content?.sha ?? null
+    // 写后校验：GitHub 回的 blob sha 是它按收到的字节算出来的；和本地算的对不上，
+    // 说明内容被改写/截断（或者中间有代理动手），必须报出来而不是当成功。
+    const expected = await gitBlobSha(content)
+    if (!echoed || echoed !== expected) {
+      const err = new Error(`read-back mismatch: ${name}`)
+      err.code = 'READBACK_MISMATCH'
+      err.file = name
+      err.expected = expected
+      err.actual = echoed
+      throw err
+    }
+    return { sha: echoed, commit: r.data?.commit?.sha ?? null }
   }
 
   async function remove(names) {

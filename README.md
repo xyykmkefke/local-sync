@@ -10,7 +10,7 @@
 
 **进行中 · M0/M1/M2/M3 已落地**（2026-12-01，2026-12-02 收尾）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
 
-这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：120 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。
+这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：122 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。
 
 ## 3. 依赖与运行环境
 
@@ -251,6 +251,8 @@ await sync.syncOnce()
 ```
 
 代价要看清：**一次同步约 9 个请求**（6 GET + 3 PUT，含租约与读回），是 Gist 的 3–4 倍；多文件也做不到原子提交，靠「manifest 最后写」当提交点；Contents API 单文件硬顶 1MB，后端在 700k 字符处先报 `REPO_CHUNK_TOO_BIG`。所以选型不是「谁更好」，而是按写者数量走：单写者小快照用 Gist 省请求，多写者要硬保证用仓库。
+
+写后校验不额外花请求：Contents API 回的 `content.sha` 是 **git blob 的 SHA-1**（`sha1("blob <字节数>\0" + 内容)`），本地算一遍比对，不一致就报 `READBACK_MISMATCH`——截断、代理改写、服务端异常都会在这里现形，而不是等下次读到坏数据。
 
 `npm run probe:repo` 会建一个临时私有仓库、在真网络上验三条：「已存在不带 sha 被拒」「过期 sha 被拒」「冲突后内容没被覆盖」，再让两台设备经真 `createSync` 收敛，跑完删掉仓库。实测与限制见 `docs/Git仓库后端-2026-12-02.md`。
 

@@ -10,7 +10,7 @@
 // 需要 gh 已登录（repo scope）；删除仓库需要 delete_repo scope，缺了会留下临时仓库并打印名字。
 
 import { execFileSync } from 'node:child_process'
-import { createRepoBackend } from '../src/backends/repo.js'
+import { createRepoBackend, gitBlobSha } from '../src/backends/repo.js'
 import { createSync } from '../src/createSync.js'
 import { createYjsAdapter } from '../src/doc/yjs.js'
 
@@ -63,7 +63,8 @@ try {
   // 2. 首次写
   const first = await backend.write('sync.loro.b64', 'probe-v1')
   out.steps.firstWrite = first
-  log(`首次写入 sha=${first.sha}`)
+  out.steps.blobShaMatches = first.sha === (await gitBlobSha('probe-v1'))
+  log(`首次写入 sha=${first.sha}（与本地 git blob sha 一致：${out.steps.blobShaMatches}）`)
 
   // 3. 不带 sha 覆盖已存在文件
   const noSha = await grab(backend.write('sync.loro.b64', 'probe-no-sha'))
@@ -133,6 +134,7 @@ try {
 }
 
 const v = {
+  blobShaMatches: out.steps.blobShaMatches === true,
   overwriteWithoutShaRejected: out.steps.overwriteWithoutSha?.rejected === true,
   staleShaRejected: out.steps.staleShaWrite?.rejected === true,
   contentSurvivedConflict: out.steps.contentAfterConflict === 'probe-v2',
