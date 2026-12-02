@@ -10,6 +10,8 @@
 
 **进行中 · M0/M1/M2/M3 已落地**（2026-12-01，2026-12-02 收尾）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
 
+这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：93 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。
+
 ## 3. 依赖与运行环境
 
 - Node.js ≥ 20（开发与探针），本机实测 v22.23.2。
@@ -54,6 +56,20 @@ npm test
 # 发布面自检：npm pack → 装进全新临时项目 → 只 import 包名跑一遍（不需要发布到 registry）
 npm run smoke:pack
 ```
+
+## 4.0 怎么装进你自己的项目
+
+还没发到 npm（`private: true` 是有意的：版本号、LICENSE、发布流程都没定，不想让别人 `npm i local-sync` 装到同名包）。现在能用的三条路：
+
+```bash
+npm i github:xyykmkefke/local-sync     # ① 直接指向仓库（私有仓，需要你本机的 git 凭据）
+npm pack && npm i ./local-sync-0.0.1.tgz   # ② 用本仓打出的 tarball
+npm i /path/to/local-sync              # ③ 本地路径（npm 建软链，会复用本仓库的 node_modules）
+```
+
+② 有实测：`npm run smoke:pack` 就是「`npm pack` → 空目录 `npm i` tarball → 只 `import 'local-sync'` → 两种引擎各跑一次文件后端往返」。③ 也在本机一个空项目里验过（同样只 import 包名，两种引擎各往返一次）。① 没在本机跑过，是按 npm 的 git 依赖语法写的。
+
+包里只有 `src` 与 `README.md`（**31 KB / 21 文件**）：4.2 MB 的 wasm、截图、`tools/` 都不进包，`test/public-surface.test.mjs` 盯着白名单别把内部件漏出去。
 
 ## 4.1 接入示例（三行）
 
