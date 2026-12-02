@@ -27,6 +27,8 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - name: 公开前自检（真实 token / 私有 gist id / 本机绝对路径 / 私有目录）
+        run: npm run scan:public
       - name: 单测（含 vendor 一致性、SW 清单覆盖、公开面）
         run: npm test
 

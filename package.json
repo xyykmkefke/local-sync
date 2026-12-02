@@ -2,6 +2,7 @@
   "name": "local-sync",
   "version": "0.0.1",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "把 CRDT 文档同步到用户自己的 GitHub Gist / 仓库 / 本地文件的同步层：不造算法、不依赖自建服务器。",
   "keywords": [
@@ -57,7 +58,8 @@
     "measure:engine": "node tools/measure-engine-size.mjs",
     "probe:engine": "node tools/probe-default-engine.mjs",
     "shot:console:queue": "node tools/shot-console-offline-queue.mjs",
-    "shot:console:quota": "node tools/shot-console-quota.mjs"
+    "shot:console:quota": "node tools/shot-console-quota.mjs",
+    "scan:public": "node tools/scan-public.mjs"
   },
   "dependencies": {
     "loro-crdt": "1.19.1",

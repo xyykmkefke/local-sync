@@ -1,6 +1,8 @@
 # M0 探针 3：GitHub Gist 作为同步后端的行为实测
 $ErrorActionPreference = 'Continue'
-$dir = "C:\Users\ASUS\Desktop\git sample\CRDT同步库\.probe-m0"
+# 探针产物落在仓库根的 .probe-m0/（已 gitignore），不再写死本机绝对路径
+$dir = (Join-Path $PSScriptRoot "..\..\.probe-m0")
+New-Item -ItemType Directory -Force -Path $dir > $null
 Set-Location $dir
 $rows = @()
 function Say($k, $v) { $script:rows += [pscustomobject]@{ k = $k; v = "$v" }; Write-Host (("{0,-42} {1}" -f $k, $v)) }

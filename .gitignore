@@ -2,3 +2,4 @@ node_modules/
 *.log
 .probe-cache/
 .probe-gist-big.json
+.probe-m0/
