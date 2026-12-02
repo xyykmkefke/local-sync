@@ -2,13 +2,14 @@
 // 注意 vendor 里必须是 loro-crdt 的 web 构建（fetch 加载 wasm），不是 browser 构建：
 // browser 构建用同步 XHR 取 wasm，Service Worker 拦不到同步请求，断网时页面能开、应用起不来。
 // 4.2 MB 的 wasm 不进预缓存，靠 install 容忍失败 + activate 后台补 + fetch 钩子动态缓存。
-const VERSION = 'ls-console-v8'
+const VERSION = 'ls-console-v9'
 const SHELL = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './loroAdapter.js',
+  './yjsAdapter.js',
   './localBackend.js',
   './manifest.webmanifest',
   './vendor/loro-web/index.js',
@@ -16,6 +17,44 @@ const SHELL = [
   './vendor/loro-web/snippets/loro-wasm-87e0eb8593f66d55/inline0.js',
   './vendor/loro-web/snippets/loro-wasm-87e0eb8593f66d55/inline1.js',
   './vendor/loro-web/snippets/loro-wasm-87e0eb8593f66d55/inline2.js',
+  // Yjs 路径（?engine=yjs）：约 448 KB 脚本，没有 wasm，整整齐齐进预缓存。
+  // 清单由 tools/vendor-yjs.mjs 生成（改了 vendor 就重跑，否则 --check 会报不一致）。
+  './vendor/yjs/yjs.mjs',
+  './vendor/yjs/lib0/array.js',
+  './vendor/yjs/lib0/binary.js',
+  './vendor/yjs/lib0/buffer.js',
+  './vendor/yjs/lib0/conditions.js',
+  './vendor/yjs/lib0/decoding.js',
+  './vendor/yjs/lib0/dom.js',
+  './vendor/yjs/lib0/encoding.js',
+  './vendor/yjs/lib0/environment.js',
+  './vendor/yjs/lib0/error.js',
+  './vendor/yjs/lib0/eventloop.js',
+  './vendor/yjs/lib0/function.js',
+  './vendor/yjs/lib0/iterator.js',
+  './vendor/yjs/lib0/json.js',
+  './vendor/yjs/lib0/logging.common.js',
+  './vendor/yjs/lib0/logging.js',
+  './vendor/yjs/lib0/map.js',
+  './vendor/yjs/lib0/math.js',
+  './vendor/yjs/lib0/metric.js',
+  './vendor/yjs/lib0/number.js',
+  './vendor/yjs/lib0/object.js',
+  './vendor/yjs/lib0/observable.js',
+  './vendor/yjs/lib0/pair.js',
+  './vendor/yjs/lib0/prng.js',
+  './vendor/yjs/lib0/prng/Xoroshiro128plus.js',
+  './vendor/yjs/lib0/prng/Xorshift32.js',
+  './vendor/yjs/lib0/promise.js',
+  './vendor/yjs/lib0/random.js',
+  './vendor/yjs/lib0/schema.js',
+  './vendor/yjs/lib0/set.js',
+  './vendor/yjs/lib0/storage.js',
+  './vendor/yjs/lib0/string.js',
+  './vendor/yjs/lib0/symbol.js',
+  './vendor/yjs/lib0/time.js',
+  './vendor/yjs/lib0/trait/equality.js',
+  './vendor/yjs/lib0/webcrypto.js',
   './icons/icon-512.png',
   // 4.2 MB 的 loro_wasm_bg.wasm 故意不放进预缓存清单：它会让 install 变慢，
   // 装到一半断网就整份缓存失败（实测踩过：cache 里 0 条、controller 永远 false）。
@@ -28,6 +67,7 @@ const SHELL = [
   '../src/base64.js',
   '../src/tabs.js',
   '../src/deviceId.js',
+  '../src/engineSelect.js',
   '../src/doc/loro.js',
   '../src/ui/sync-status.js',
   '../src/ui/syncStatusView.js',
@@ -52,15 +92,10 @@ self.addEventListener('activate', (e) => {
       const keys = await caches.keys()
       await Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))
       await self.clients.claim()
-      // 装完之后再补大文件（失败不影响可用性，下次加载还有机会）
-      try {
-        const c = await caches.open(VERSION)
-        if (!(await c.match('./vendor/loro-web/loro_wasm_bg.wasm'))) {
-          await c.add('./vendor/loro-web/loro_wasm_bg.wasm')
-        }
-      } catch {
-        /* 后台补齐失败就靠后续动态缓存 */
-      }
+      // 原来这里会在后台补 4.2 MB 的 loro wasm。现在删掉了：
+      // ① 装 SW 的前提就是页面已经打开过，而页面打开时 loroAdapter 的 init() 必然取过 wasm，
+      //    fetch 钩子那时就把它缓存了 —— 后台补一遍是纯重复下载；
+      // ② 选 ?engine=yjs 的人根本不需要 wasm，不该为它付 4.2 MB。
     })(),
   )
 })

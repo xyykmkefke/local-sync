@@ -140,6 +140,18 @@ const adapter = createYjsAdapter(peerId)   // 同一套 apply/snapshot/version/d
 
 同步层一行都不用改：`createSync` 只认这 6 个方法。两种实现跑同一套契约测试（`test/adapter-contract.test.mjs`，9 项）。实测 500 条记录的快照：**Loro 14,337 B / Yjs 23,786 B（Yjs 是 1.66 倍）**——用体积换「不需要 wasm」。
 
+**浏览器里已经真跑过**：调试台加 `?engine=yjs`（或点标题栏的「引擎 yjs」标签切换，会记住）。切换后 `app/app.js` 用动态 import 只加载对应引擎，所以选 yjs 时那 4.2MB wasm 一次都不会被请求（验收脚本 `tools/shot-console-yjs.mjs` 直接断言 `wasmRequests: 0`）。离线也验过：断网重开照样进得去、写得进。
+
+```bash
+npm run shot:console:yjs   # 双标签 + 本地「云」+ 刷新 + 断网重开，全程数 wasm 请求
+npm run vendor:yjs         # 重新生成 app/vendor/yjs（改了依赖才需要；--check 只校验）
+```
+
+两个容易踩的点：
+
+- **两家引擎的字节互不兼容**，所以不只是「换个 import」：本地快照 key（`local-sync:doc` vs `local-sync:doc:yjs`）与本地「云」的前缀都按引擎分开，换引擎等于换一套独立数据，原来的内容不会丢、但也不互通。
+- **Yjs 的 ESM 构建带裸模块名**（`import ... from 'lib0/array'`），浏览器解析不了。`tools/vendor-yjs.mjs` 会把裸名改写成相对路径、并按 import 闭包只复制真正用到的 35 个 lib0 模块（合计 448 KB）。`npm test` 里有一条会跑 `--check`，vendor 一旦与 `node_modules` 不一致就红；还有一条会比对 `sw.js` 的预缓存清单，漏一个文件断网就打不开。
+
 注意两边都有「同一 peerId 不能在两处产生新操作」的硬约束，迁移时不要把设备 id 复制到第二个地方。
 
 Gist 后端探针（会创建一个 secret gist，用完可删）：
