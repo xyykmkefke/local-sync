@@ -10,6 +10,7 @@ import { createRetryLoop } from '../src/retry.js'
 import { createTabLink } from '../src/tabs.js'
 import { getOrCreatePeerId } from '../src/deviceId.js'
 import { createGistBackend } from '../src/backends/gist.js'
+import { createRepoBackend } from '../src/backends/repo.js'
 import { defineSyncStatus } from '../src/ui/sync-status.js'
 import { bytesToBase64, base64ToBytes } from '../src/base64.js'
 import { createOutbox } from '../src/outbox.js'
@@ -195,8 +196,11 @@ function buildSync(backend) {
   sync = createSync({ adapter, backend, owner, confirmMs: 200, chunkChars: CHUNK_CHARS })
   panel.bind(sync, { intervalMs: 600 })
   reflectOutbox()
-  $('backendName').textContent = backend.kind === 'gist' ? `Gist ${backend.gistId.slice(0, 8)}…` : '本地存储'
-  log(`后端切到 ${backend.kind}（分片阈值 ${CHUNK_CHARS.toLocaleString()} 字符）`)
+  $('backendName').textContent =
+    backend.kind === 'gist' ? `Gist ${backend.gistId.slice(0, 8)}…`
+      : backend.kind === 'repo' ? `仓库 ${backend.owner ?? ''}/${backend.repo ?? ''}`
+        : '本地存储'
+  log(`后端切到 ${backend.kind}（${backend.hasCas ? '有 CAS' : '无 CAS，租约兜底'}；分片阈值 ${CHUNK_CHARS.toLocaleString()} 字符）`)
   return sync
 }
 
@@ -370,7 +374,8 @@ $('newText').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('addB
 $('syncBtn').onclick = () => forceDrain()
 
 $('useLocal').onclick = () => { $('gistBox').hidden = true; buildSync(localCloud); forceDrain() }
-$('useGist').onclick = () => { $('gistBox').hidden = false }
+$('useGist').onclick = () => { $('gistBox').hidden = false; $('repoBox').hidden = true }
+$('useRepo').onclick = () => { $('repoBox').hidden = false; $('gistBox').hidden = true }
 
 const saved = JSON.parse(localStorage.getItem('local-sync:gist') || '{}')
 if (saved.token) $('token').value = saved.token
@@ -385,6 +390,33 @@ $('saveGist').onclick = () => {
   buildSync(backend)
   // ?auto=0 时连接完不立刻写：验收脚本要先看清旧的远端状态，再决定点哪一步。
   // 真用户没人会带这个参数，所以默认行为不变。
+  if (autoSync) forceDrain()
+}
+
+// 仓库后端：同一份快照放进自己的私有仓库（Contents API），写侧有真 CAS
+const savedRepo = JSON.parse(localStorage.getItem('local-sync:repo') || '{}')
+if (savedRepo.owner) $('repoOwner').value = savedRepo.owner
+if (savedRepo.repo) $('repoName').value = savedRepo.repo
+if (savedRepo.branch) $('repoBranch').value = savedRepo.branch
+if (savedRepo.basePath) $('repoBasePath').value = savedRepo.basePath
+if (savedRepo.token) $('repoToken').value = savedRepo.token
+
+function repoConfigFromForm() {
+  const owner = $('repoOwner').value.trim()
+  const repo = $('repoName').value.trim()
+  const branch = $('repoBranch').value.trim() || 'main'
+  const basePath = $('repoBasePath').value.trim()
+  const token = $('repoToken').value.trim()
+  return { owner, repo, branch, basePath, token }
+}
+
+$('saveRepo').onclick = () => {
+  const cfg = repoConfigFromForm()
+  if (!cfg.owner || !cfg.repo || !cfg.token) return log('owner、repo、token 都要填（分支不填按 main）')
+  localStorage.setItem('local-sync:repo', JSON.stringify(cfg))
+  const backend = createRepoBackend(cfg)
+  buildSync(backend)
+  log(`仓库后端：${cfg.owner}/${cfg.repo}@${cfg.branch}${cfg.basePath ? ' · ' + cfg.basePath + '/' : ''}（写侧有 CAS）`)
   if (autoSync) forceDrain()
 }
 

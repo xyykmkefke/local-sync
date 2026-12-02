@@ -125,6 +125,12 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
+- **M3 收尾十八（仓库后端能在界面上连：填表 → 真同步 → 面板写 CAS）：完成（2026-12-02）**
+  - 缺口：README 讲「多写者换仓库」，但调试台的「后端」卡片只有「本地存储 / Gist」两个按钮，用户点不到仓库后端，只能自己写 Node 脚本。
+  - 落地：侧栏加「用 Git 仓库」按钮与表单（owner / repo / 分支 / 快照目录 basePath / token），连接后照常 `buildSync`，侧栏名显示 `仓库 owner/repo`，日志写明「有 CAS / 无 CAS」；token 密码框、只存本机 localStorage，表单下方直说首次连接会写租约 + 快照、仓库会多出几个 commit、建议用只勾 Contents 权限的 fine-grained token。面板文案沿用能力位（`repo` → 「后端 Git 仓库 · CAS 写前校验」），请求数按收尾十七的新口径显示 6。
+  - 验收 `npm run shot:console:repo`（新增）：`gh` 建临时私有仓库（auto_init / main）→ Edge 里点按钮填表 → `?auto=0` 下显式 `syncOnce()` → 断言 `backend='repo'`、`hasCas=true`、面板含「Git 仓库」「CAS 写前校验」、远端 `snap/` 下真有 `lease.json` 与 `sync.loro.b64` → 截图 `docs/img/console-repo-cas.png` → 删仓库。看图确认：标题「引擎 yjs」、面板「已同步 / 请求数 6 / 后端 Git 仓库 · CAS 写前校验」、表单五格填好、token 为掩码。
+  - 踩坑：① 脚本把 `gh api repos <repo>` 写成分开的参数，`gh` 报 `accepts 1 arg(s)`；② 断言用了 `window.__app.status().status`——`status()` 里根本没有这个字段（是 syncOnce 的返回值才有），导致第一次跑明明同步成功却判红；③ 浏览器把「探测空 manifest」的 404 打进控制台，一开始算成页面错误，已按 404 过滤（这是仓库后端的正常探测）；④ 连跑会把建仓库撞上 GitHub secondary 限流（403），脚本加 30/60/90 秒退避；冷却 20 分钟仍 403，改走 `REPO_TARGET=xyykmkefke/local-sync` 分支模式（在已有仓库建 `demo-probe-<ts>` 临时分支，跑完删，refs 操作不受「内容创建」限流），一次 `verdict.ok=true`：面板「后端 Git 仓库 · CAS 写前校验」、请求数 6、远端 `snap/` 下 lease.json + sync.loro.b64，分支已删（`git/refs` 只剩 master）。
+  - 文档：README §4.4（新增一条脚本 + 界面说明）、§4.7（补「不想写代码也能试」）、`docs/M3-调试台与迁移.md` §4.10、`docs/Git仓库后端-2026-12-02.md` §2。测试数不变（127；这是界面验收脚本，不进单测）。
 - **M3 收尾十七（仓库后端请求数 9 → 6，顺手把 commit 从 4 降到 3）：完成（2026-12-02）**
   - 三个 9 里面有 3 个是重复劳动，逐个删：① 后端加 pass 内读缓存（`beginPass`/`endPass`，`read(name,{fresh})` 可绕过，`write`/`remove` 成功后更新），租约在 `acquire`/`prepareCommit` 各读一次同一份 `lease.json` → 合并成 1 次 GET；② `hasCas` 后端跳过 `acquire()` 的「等 `confirmMs` 再读回」——CAS 写入本身带 `baseSha`，抢输的一方当场 409，不存在「两边都以为拿到」，省 1 GET + 200ms；③ 释放并进提交那次写（`prepareCommit(sha,{releaseAfter:true})` 直接写「已释放」的租约），省 1 PUT 且少 1 个 commit；④ 单文件路径只在「上一版是分片」时才清理目录，省 1 次目录 GET（单→单是原地覆盖，没有可删的东西）。
   - 正确性没放宽：非 CAS 后端仍然写后读回确认（`test/lease.test.mjs` 加了反向用例钉死「这条不能顺手删」）；确认类读取（CAS 后读回、删除前取 sha）显式 `fresh:true` 不吃缓存；提交失败时 `markHeld` 不执行，`finally` 里的释放照旧补上。

@@ -44,11 +44,21 @@
       <div class="btns">
         <button id="useLocal">用本地存储</button>
         <button id="useGist">用 Gist</button>
+        <button id="useRepo">用 Git 仓库</button>
       </div>
       <div class="gist" id="gistBox" hidden>
         <label>GitHub token（只存本机 localStorage）<input id="token" type="password" placeholder="ghp_… / github_pat_…" autocomplete="off"></label>
         <label>Gist id<input id="gistId" placeholder="32 位 gist id" autocomplete="off"></label>
         <button id="saveGist" class="primary">连接这个 Gist</button>
+      </div>
+      <div class="gist" id="repoBox" hidden>
+        <label>账号 owner<input id="repoOwner" placeholder="你的 GitHub 用户名" autocomplete="off"></label>
+        <label>仓库 repo<input id="repoName" placeholder="notes-sync" autocomplete="off"></label>
+        <label>分支<input id="repoBranch" placeholder="main" autocomplete="off"></label>
+        <label>快照目录 basePath<input id="repoBasePath" placeholder="snap（留空=仓库根）" autocomplete="off"></label>
+        <label>GitHub token（只存本机 localStorage）<input id="repoToken" type="password" placeholder="需 contents 写权限" autocomplete="off"></label>
+        <button id="saveRepo" class="primary">连接这个仓库</button>
+        <p class="muted tiny">首次连接会写租约 + 快照，仓库里会多出几个 commit。建议用只勾了 Contents 读写权限的 fine-grained token。</p>
       </div>
       <div class="btns">
         <button id="syncBtn" class="primary">同步一次</button>

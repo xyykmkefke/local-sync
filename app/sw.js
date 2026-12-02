@@ -3,7 +3,7 @@
 // browser 构建用同步 XHR 取 wasm，Service Worker 拦不到同步请求，断网时页面能开、应用起不来。
 // 4.2 MB 的 wasm 不进预缓存：install 会因它变慢、装到一半断网就整份失败（实测踩过）。
 // wasm 由 fetch 钩子在首次在线加载时动态缓存；Yjs 路径压根不需要它。
-const VERSION = 'ls-console-v10'
+const VERSION = 'ls-console-v11'
 const SHELL = [
   './',
   './index.html',
@@ -74,6 +74,7 @@ const SHELL = [
   '../src/ui/sync-status.js',
   '../src/ui/syncStatusView.js',
   '../src/backends/gist.js',
+  '../src/backends/repo.js',
   '../src/backends/fake.js',
 ]
 self.addEventListener('install', (e) => {
