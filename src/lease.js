@@ -32,6 +32,7 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
   let renewTimer = null
   let renewing = null
   let paused = false
+let renewStopped = false
   let lostReason = null
 
   async function read(fresh = false) {
@@ -152,8 +153,9 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
     stopAutoRenew()
     lostReason = null
     paused = false
+    renewStopped = false
     renewTimer = setInterval(() => {
-      if (paused || !held || renewing) return
+      if (renewStopped || paused || !held || renewing) return
       renewing = (async () => {
         try {
           const r = await renew()
@@ -168,7 +170,13 @@ export function createLease({ backend, owner, ttlMs = 30_000, sleep = sleepDefau
     if (renewTimer.unref) renewTimer.unref()
 
     return {
-      stop: stopAutoRenew,
+      // 异步 stop：除了清定时器，还要等「已经在飞」的那次续租落地。
+      // 否则调用方 stop 之后可能再冒一次写（Windows CI 上就偶发过这条断言翻红）。
+      stop: async () => {
+        renewStopped = true
+        stopAutoRenew()
+        if (renewing) await renewing
+      },
       quiet: async () => {
         paused = true
         if (renewing) await renewing

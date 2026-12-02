@@ -144,7 +144,7 @@ export function createSync({
       if (e?.code === 'READBACK_MISMATCH' || e?.code === 'VERSION_CONFLICT') status.conflicts++
       return { status: 'error', stage: 'sync', error: e }
     } finally {
-      hb.stop()
+      await hb.stop()
       try { await lease.release() } catch { /* 释放失败不影响本次结果，下次靠过期 */ }
       backend.endPass?.()
       running = false
