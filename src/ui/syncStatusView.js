@@ -90,7 +90,7 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
   const backendLabel = BACKEND_LABELS[status.backend] ?? null
   const guard = backendLabel
     ? status.hasCas
-      ? 'CAS 写前校验'
+      ? 'CAS 写前校验 · 免租约'
       : '租约（无 CAS）'
     : '—'
   const items = [
@@ -123,3 +123,4 @@ const trim = (s, n = 90) => {
   const one = String(s).replace(/\s+/g, ' ').trim()
   return one.length > n ? one.slice(0, n - 1) + '…' : one
 }
+

@@ -58,7 +58,7 @@
         <label>快照目录 basePath<input id="repoBasePath" placeholder="snap（留空=仓库根）" autocomplete="off"></label>
         <label>GitHub token（只存本机 localStorage）<input id="repoToken" type="password" placeholder="需 contents 写权限" autocomplete="off"></label>
         <button id="saveRepo" class="primary">连接这个仓库</button>
-        <p class="muted tiny">首次连接会写租约 + 快照，仓库里会多出几个 commit。建议用只勾了 Contents 读写权限的 fine-grained token。</p>
+        <p class="muted tiny">首次连接只写快照（不写租约，一次同步 1 个 commit）。建议用只勾了 Contents 读写权限的 fine-grained token。</p>
       </div>
       <div class="btns">
         <button id="syncBtn" class="primary">同步一次</button>
@@ -77,3 +77,4 @@
 <script type="module" src="./app.js"></script>
 </body>
 </html>
+
