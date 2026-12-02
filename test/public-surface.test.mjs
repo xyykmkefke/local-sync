@@ -1,0 +1,43 @@
+// 发布面：包入口导出了什么、exports 映射指向的文件是否真的存在。
+// 这两件事仓库内测试天然看不到（大家都 import '../src/...'），却是「别人 npm i 之后能不能用」的全部。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import * as api from '../src/index.js'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+test('包入口导出必需符号', () => {
+  const required = [
+    'createSync', 'createLoroAdapter', 'createYjsAdapter',
+    'createGistBackend', 'createFileBackend', 'MemoryBackend', 'createFakeBackend',
+    'createRetryLoop', 'shouldRetry', 'nextDelayMs',
+    'createTabLink', 'getOrCreatePeerId', 'docKeyFor', 'cloudPrefixFor', 'importRows',
+  ]
+  for (const k of required) assert.ok(k in api, `包入口缺少 ${k}`)
+  assert.equal(typeof api.createSync, 'function')
+  // 内部细节不该外泄：调用方拿不到 lease / fingerprint，避免被当成稳定 API
+  assert.ok(!('sha256Hex' in api), 'sha256Hex 不该出现在公开面')
+})
+
+test('exports 映射与实际文件一致，且每个子路径都能解析', async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  assert.ok(pkg.exports, 'package.json 缺 exports（装进别的项目会 import 失败）')
+  for (const [sub, target] of Object.entries(pkg.exports)) {
+    const file = path.join(ROOT, target)
+    assert.ok(fs.existsSync(file), `exports["${sub}"] → ${target} 不存在`)
+  }
+  // 根入口必须能真的 import 进来（而不是只有文件存在）。Windows 上动态 import 只认 file:// URL
+  const root = await import(pathToFileURL(path.join(ROOT, pkg.exports['.'])).href)
+  assert.equal(typeof root.createSync, 'function')
+})
+
+test('files 白名单只放 src 与 README（别把 4.2MB wasm 和截图塞进包里）', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  assert.deepEqual(pkg.files.sort(), ['README.md', 'src'])
+  for (const banned of ['app', 'docs', 'tools', 'test', 'demo', 'node_modules']) {
+    assert.ok(!pkg.files.includes(banned), `files 里不该有 ${banned}`)
+  }
+})

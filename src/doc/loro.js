@@ -41,6 +41,13 @@ export class LoroAdapter {
   /** 当前全量快照 */
   snapshot() { return this.doc.export({ mode: 'snapshot' }) }
 
+  /**
+   * 把当前改动落成一个事务（可选）。
+   * Loro 有显式 commit，Yjs 没有——所以两个适配器都提供这个方法，调用方不用分叉。
+   * 干净项目装包实测暴露过这个坑：直接写 `adapter.doc.commit()` 在 Yjs 下是 undefined。
+   */
+  commit() { this.doc.commit() }
+
   /** 版本令牌：可读的版本向量，用来回答「远端比我新还是旧」 */
   version() { return this.doc.oplogVersion() }
 
