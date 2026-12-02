@@ -57,6 +57,10 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
   if (!err && (status.retries ?? 0) > 0) {
     hint = `这一轮让了 ${status.retries} 次（共等 ${Math.round((status.retryWaitMs ?? 0) / 1000)} 秒）${status.retryCode ? '，原因 ' + status.retryCode : ''}`
   }
+  // 有排队但没报错：告诉用户「这些改动没丢，在等推送」
+  if (!err && !hint && (status.pending ?? 0) > 0) {
+    hint = `${status.pending} 条改动在队列里等推送（离线时等回网，失败会自动重试）`
+  }
 
   const requests = status.requests ?? 0
   const items = [
@@ -75,6 +79,7 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
       { key: 'mode', label: '存储', value: status.mode === 'chunked' ? '分片 + manifest' : status.mode === 'single' ? '单文件' : '—' },
       { key: 'bytes', label: '快照', value: fmtBytes(status.bytes) },
       { key: 'requests', label: '请求数', value: requests ? String(requests) : '—' },
+      { key: 'pending', label: '待推', value: status.pending ? `${status.pending} 条` : '—' },
       { key: 'retry', label: '退避', value: status.retries ? `${status.retries} 次` : '—' },
       { key: 'last', label: '上次同步', value: fmtAgo(status.lastSyncAt, now) },
       { key: 'sha', label: '指纹', value: status.snapshotSha ? status.snapshotSha.slice(0, 10) : '—' },

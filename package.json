@@ -27,6 +27,7 @@
     "./tabs": "./src/tabs.js",
     "./deviceId": "./src/deviceId.js",
     "./engine": "./src/engineSelect.js",
+    "./outbox": "./src/outbox.js",
     "./migrate": "./src/migrate.js",
     "./package.json": "./package.json"
   },
@@ -54,7 +55,8 @@
     "test": "node --test",
     "smoke:pack": "node tools/smoke-pack.mjs",
     "measure:engine": "node tools/measure-engine-size.mjs",
-    "probe:engine": "node tools/probe-default-engine.mjs"
+    "probe:engine": "node tools/probe-default-engine.mjs",
+    "shot:console:queue": "node tools/shot-console-offline-queue.mjs"
   },
   "dependencies": {
     "loro-crdt": "1.19.1",

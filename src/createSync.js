@@ -40,6 +40,10 @@ export function createSync({
     remoteChanges: 0, // 本次同步从远端拿到新东西的次数
     merges: 0, // 两边都有改动、被合并的次数
     last: null, // 上一次 syncOnce 的结果摘要
+    // 待推队列（由调用方注入，见 src/outbox.js）：库本身不关心「几条待推」，
+    // 但 status 上留一个位置，状态面板才能显示「离线期间积了几条」。
+    pending: 0,
+    pendingSince: null,
   }
   let timer = null
   let running = false

@@ -90,6 +90,16 @@ await sync.syncOnce()                                                      // �
 
 ⚠️ **`devicePeerId` 必须按设备唯一并持久化**：用 `getOrCreatePeerId()`（`src/deviceId.js`，落 `localStorage`，脏值/越界值自动重生成，storage 不可用时降级为不持久化并标 `persisted:false`）。Loro 的硬约束是「同一 peerId 不能在两处产生新操作」：写死 `peerId=1` 的 PWA，一旦某个设备离线先改再导入远端快照，就会抛 `Every op id should be unique. ID 0@1 has been used`；每次启动随机则会历史分叉。这条已固化为测试（`test/peerId.test.mjs`、`test/deviceId.test.mjs`）。
 
+**想自己管「哪几条还没推上去」**：用 `createOutbox`（`local-sync/outbox`）。库不接管网络，但给你一本账。
+
+```js
+import { createOutbox } from 'local-sync/outbox'
+const outbox = createOutbox({ storage: localStorage, key: 'myapp:outbox' })
+outbox.add('加了一条')                       // 每次本地改动入队
+const r = await sync.syncOnce()
+if (r.status === 'synced') outbox.ack(outbox.size())   // 成功才 ack；busy/error 就留着
+```
+
 协议与已知残留窗口见 `docs/M1-租约协议.md`。
 
 ### 4.1a 失败要重试，但别乱重试
@@ -139,13 +149,16 @@ Gist 的硬约束（内容 ≥ 约 1MB 会被截断）是这层的起因。默�
 
 ### 4.4 同步调试台（M3）
 
-`app/` 是一个可安装的 PWA：清单 CRUD、同步状态面板、后端切换（localStorage 当「云」/ 真 Gist）、日志。**断网也能打开并继续编辑**，回网自动补一次同步。两个标签页各写几条就能看着它们收敛——一条走 BroadcastChannel（零往返），一条走完整同步引擎。默认引擎是 **Yjs**（不带 wasm，见 §4.5），`?engine=loro` 切到 Loro。
+`app/` 是一个可安装的 PWA：清单 CRUD、同步状态面板、后端切换（localStorage 当「云」/ 真 Gist）、日志。**断网也能打开并继续编辑**，改动进待推队列、回网按序补齐。两个标签页各写几条就能看着它们收敛——一条走 BroadcastChannel（零往返），一条走完整同步引擎。默认引擎是 **Yjs**（不带 wasm，见 §4.5），`?engine=loro` 切到 Loro。
 
 ```bash
 npm run app             # http://127.0.0.1:5173/app/index.html
 npm run shot:console    # Edge 双标签页 + 断网重开 + 回网补同步，自动截图并断言
+npm run shot:console:queue  # 断网写 3 条 → 队列攒 3 条 → 回网自动补齐 → 队列归零
 npm run probe:sw        # 逐条验证 sw.js 的 SHELL 列表是否都取得到
 ```
+
+**离线改动不悬空**：每次本地改动都进待推队列（`src/outbox.js`，按引擎分开存 `local-sync:outbox:<engine>`）。断网时一次请求都不发（以前是每次编辑都打一轮退避），面板显示「待推 N 条」；回网自动按序补推，成功才 ack，失败保留队列并按 5→10→20→40→60 秒退避自己再试——不依赖「用户再编辑一次」。这里说的「按序」不是一条一次请求：CRDT 快照本身包含全部本地状态，逐条推只会把同一份快照重复 PATCH，白烧配额，所以一次成功推送 ack 掉它覆盖到的整批。
 
 调试台支持两个 URL 参数：`?auto=0` 关掉自动同步（验收脚本用，避免悄悄烧掉 gist 配额）、`?chunk=20000` 调分片阈值（用来强制走进分片模式）。日志里会打印当前阈值，面板上有「分片 + manifest」标记。
 

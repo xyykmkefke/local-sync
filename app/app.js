@@ -12,6 +12,7 @@ import { getOrCreatePeerId } from '../src/deviceId.js'
 import { createGistBackend } from '../src/backends/gist.js'
 import { defineSyncStatus } from '../src/ui/sync-status.js'
 import { bytesToBase64, base64ToBytes } from '../src/base64.js'
+import { createOutbox } from '../src/outbox.js'
 import { resolveEngineName, engineSpec, docKeyFor, cloudPrefixFor, LEGACY_LORO_DOC_KEY } from '../src/engineSelect.js'
 
 defineSyncStatus()
@@ -44,6 +45,10 @@ const localCloud = createLocalStorageBackend({ prefix: cloudPrefixFor(ENGINE) })
 // "Every op id should be unique. ID 0@<peer> has been used"（实测踩过）。
 // 有了这份本地快照，刷新/断网重开都能先把文档恢复回来，再同步。
 const DOC_KEY = docKeyFor(ENGINE)
+
+// 待推队列：本地每改一次就记一条，离线时攒着、回网按序补推。
+// 按引擎分开（两套数据空间不能共用一条队列，否则 ack 会把别人的条目吃掉）。
+const outbox = createOutbox({ storage: localStorage, key: `local-sync:outbox:${ENGINE}` })
 function persistDoc() {
   try {
     localStorage.setItem(DOC_KEY, bytesToBase64(adapter.snapshot()))
@@ -90,6 +95,9 @@ function commitAndShare(reason) {
   adapter.commit()
   persistDoc()
   link.broadcastSnapshot(adapter.snapshot())
+  // 入队：不管有没有网，先把「这条改动还没推上去」记下来；drain 成功才 ack
+  outbox.add(reason)
+  reflectOutbox()
   render()
   log(reason)
   // ?auto=0 时连「写完就推」也关掉：验收脚本要自己决定什么时候写远端（否则配额会被悄悄烧掉）
@@ -169,6 +177,7 @@ function buildSync(backend) {
   if (sync) sync.stop()
   sync = createSync({ adapter, backend, owner, confirmMs: 200, chunkChars: CHUNK_CHARS })
   panel.bind(sync, { intervalMs: 600 })
+  reflectOutbox()
   $('backendName').textContent = backend.kind === 'gist' ? `Gist ${backend.gistId.slice(0, 8)}…` : '本地存储'
   log(`后端切到 ${backend.kind}（分片阈值 ${CHUNK_CHARS.toLocaleString()} 字符）`)
   return sync
@@ -177,7 +186,9 @@ function buildSync(backend) {
 buildSync(localCloud)
 
 let syncTimer = null
-let pending = false
+let drainingNow = false
+let drainTimer = null
+let drainFailures = 0
 
 // 别人正握着租约时不要立刻放弃：真实用法里对方几秒内就会释放。
 // （实测：另一台设备同步的瞬间撞上，busy 会一直占到对方 TTL 结束）
@@ -218,19 +229,87 @@ async function syncWithRetry() {
   return r
 }
 
-function queueSync() {
-  if (pending) return
-  pending = true
+// 队列的可见部分：把「待推几条 / 最早一条排了多久」写进 status，面板与 __app 都能读
+function reflectOutbox() {
+  if (sync) {
+    sync.status.pending = outbox.size()
+    sync.status.pendingSince = outbox.span()?.first ?? null
+  }
+  refreshPanel()
+}
+
+// 排一轮推送（去抖 400ms）；真正的推送在 drain 里
+function queueSync(delayMs = 400) {
   clearTimeout(syncTimer)
-  syncTimer = setTimeout(async () => {
-    pending = false
+  syncTimer = setTimeout(() => { drain() }, delayMs)
+}
+
+/**
+ * 按序把队列推上去。
+ * - 离线：一次都不发请求（以前是每次编辑都打 6 轮退避，纯烧通知/配额），队列留着等 online；
+ * - 有网：一次 syncOnce 的快照已包含全部本地状态，成功就按序 ack 掉整批；
+ * - 失败：队列原样保留（顺序不乱、内容不丢），自己按退避再排一轮，不依赖「用户再编辑一次」。
+ */
+async function drain() {
+  if (drainingNow) return { status: 'skipped', reason: 'draining' }
+  const queued = outbox.size()
+  if (!queued) {
+    // 没有待推也别空打一次请求：只有被人显式点「同步」时才强制走一遍（forceDrain 见下）
+    return { status: 'skipped', reason: 'empty' }
+  }
+  if (!navigator.onLine) {
+    reflectOutbox()
+    log(`离线：${queued} 条改动已排队，回网按序补推`)
+    return { status: 'offline', pending: queued }
+  }
+
+  drainingNow = true
+  try {
     const r = await syncWithRetry()
     log(`同步：${r.status}${r.changed ? '（有改动）' : ''}${r.reason ? ' / ' + r.reason : ''}${r.error ? ' / ' + (r.error.code ?? r.error.message) : ''}`)
     if (r.error?.code === 'PEER_ID_CONFLICT') log('本地文档与远端用了同一个 peerId，点「重置本地文档」重建一个 peerId 再同步')
+
+    if (r.status === 'synced') {
+      const acked = outbox.ack(outbox.size())
+      drainFailures = 0
+      if (acked.length) log(`回网补齐：${acked.length} 条待推改动已按序推上去`)
+    } else {
+      // busy（别人在写）也算没推上去：队列必须留着，否则改动就被「ack 掉了但没真的写」
+      drainFailures++
+      if (outbox.size()) {
+        const wait = Math.min(60_000, 5_000 * 2 ** Math.min(drainFailures - 1, 4))
+        clearTimeout(drainTimer)
+        drainTimer = setTimeout(() => { drain() }, wait)
+        log(`这轮没推上去（${r.reason ?? r.error?.code ?? r.status}），${outbox.size()} 条留在队列，${Math.round(wait / 1000)}s 后再试`)
+      }
+    }
     persistDoc()
-    refreshPanel()
     render()
-  }, 400)
+    return r
+  } finally {
+    drainingNow = false
+    reflectOutbox()
+  }
+}
+
+// 手动点「同步一次」：即使队列是空的也要跑一轮（用户想看远端有没有新东西）
+async function forceDrain() {
+  if (drainingNow) return { status: 'skipped', reason: 'draining' }
+  drainingNow = true
+  try {
+    const r = await syncWithRetry()
+    log(`同步：${r.status}${r.changed ? '（有改动）' : ''}${r.reason ? ' / ' + r.reason : ''}${r.error ? ' / ' + (r.error.code ?? r.error.message) : ''}`)
+    if (r.status === 'synced') {
+      const acked = outbox.ack(outbox.size())
+      if (acked.length) log(`回网补齐：${acked.length} 条待推改动已按序推上去`)
+    }
+    persistDoc()
+    render()
+    return r
+  } finally {
+    drainingNow = false
+    reflectOutbox()
+  }
 }
 
 // 收到同设备其它标签页的快照：直接应用（不经过服务器）
@@ -254,7 +333,8 @@ link.onLeaderChange(({ isLeader, leader }) => {
 const autoSync = new URLSearchParams(location.search).get('auto') !== '0'
 setInterval(() => {
   renderWho()
-  if (autoSync && link.isLeader()) queueSync()
+  // 轮询用 forceDrain：队列空也要跑一轮，否则拉不到远端的新改动
+  if (autoSync && link.isLeader()) forceDrain()
 }, 8000)
 
 $('addBtn').onclick = () => {
@@ -270,9 +350,9 @@ $('addBtn').onclick = () => {
 
 $('newText').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('addBtn').click() })
 
-$('syncBtn').onclick = () => queueSync()
+$('syncBtn').onclick = () => forceDrain()
 
-$('useLocal').onclick = () => { $('gistBox').hidden = true; buildSync(localCloud); queueSync() }
+$('useLocal').onclick = () => { $('gistBox').hidden = true; buildSync(localCloud); forceDrain() }
 $('useGist').onclick = () => { $('gistBox').hidden = false }
 
 const saved = JSON.parse(localStorage.getItem('local-sync:gist') || '{}')
@@ -288,7 +368,7 @@ $('saveGist').onclick = () => {
   buildSync(backend)
   // ?auto=0 时连接完不立刻写：验收脚本要先看清旧的远端状态，再决定点哪一步。
   // 真用户没人会带这个参数，所以默认行为不变。
-  if (autoSync) queueSync()
+  if (autoSync) forceDrain()
 }
 
 $('clearBtn').onclick = async () => {
@@ -306,6 +386,9 @@ $('resetDoc').onclick = () => {
 
 render()
 renderWho()
+// 刷新后队列还在：先把「还有几条没推上去」显示出来，再决定要不要推
+reflectOutbox()
+if (outbox.size()) log(`本地队列里还有 ${outbox.size()} 条待推改动（上次没推完）`)
 log(`本标签页 peerId=${peer.peerId}${peer.created ? '（新生成）' : '（沿用）'}`)
 log(`引擎 ${ENGINE_SPEC.short}：${ENGINE_SPEC.label}${ENGINE_SPEC.needsWasm ? '（首次打开要取 4.2MB wasm）' : '（离线只依赖脚本缓存）'}`)
 
@@ -320,15 +403,20 @@ window.__app = {
     $('addBtn').click()
   },
   syncOnce: async () => {
-    const r = await syncWithRetry()
+    const r = await forceDrain() // 手动一轮（含队列 ack）
     refreshPanel()
     render()
     return r
   },
+  // 待推队列：验收脚本要断言「离线攒了几条、回网清成几条」
+  pending: () => outbox.size(),
+  outboxItems: () => outbox.list(),
+  drain: () => drain(),
   peers: () => link.peers(),
   rawSync: async () => {
     const r = await sync.syncOnce() // 不重试，自动化测试用来数尝试次数
     log(`同步：${r.status}${r.changed ? '（有改动）' : ''}${r.reason ? ' / ' + r.reason : ''}${r.error ? ' / ' + (r.error.code ?? r.error.message) : ''}`)
+    if (r.status === 'synced') outbox.ack(outbox.size())
     persistDoc()
     refreshPanel()
     render()
@@ -353,21 +441,24 @@ window.__app = {
   ready: true,
 }
 
-// 断网/回网：断网时照常写本地（CRDT 不需要服务器），回网立刻补一次同步
+// 断网/回网：断网时照常写本地（CRDT 不需要服务器），改动进队列；回网立刻按序补推
 function wireNetwork() {
   const online = navigator.onLine
   document.body.classList.toggle('offline', !online)
   const tag = $('net')
   if (tag) tag.hidden = online
-  if (!online) log('网络断了：改动照常写在本地，回网再推')
+  if (!online) {
+    log(`网络断了：改动照常写本地并进队列${outbox.size() ? `（现在 ${outbox.size()} 条待推）` : ''}，回网按序补推`)
+  }
+  reflectOutbox()
 }
 window.addEventListener('offline', wireNetwork)
 window.addEventListener('online', () => {
   document.body.classList.remove('offline')
   const tag = $('net')
   if (tag) tag.hidden = true
-  log('网络回来了，补一次同步')
-  queueSync()
+  log(`网络回来了，开始按序补推${outbox.size() ? `（${outbox.size()} 条）` : ''}`)
+  forceDrain()
 })
 wireNetwork()
 

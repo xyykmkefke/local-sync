@@ -13,7 +13,7 @@
 // 同步引擎
 export { createSync } from './createSync.js'
 
-// 文档适配器：Loro（默认，快照小）与 Yjs（纯 JS，无 wasm）
+// 文档适配器：Yjs（默认，纯 JS 无 wasm）与 Loro（wasm 4.2MB，模板化数据更小、有版本向量回滚）
 export { LoroAdapter, createLoroAdapter, randomPeerId } from './doc/loro.js'
 export { YjsAdapter, createYjsAdapter, randomYjsPeerId } from './doc/yjs.js'
 
@@ -31,7 +31,10 @@ export { createTabLink } from './tabs.js'
 export { getOrCreatePeerId, resetPeerId, PEER_ID_KEY, PEER_ID_MIN, PEER_ID_MAX } from './deviceId.js'
 
 // 引擎选型（纯函数）：换引擎 = 换一套独立的数据空间，key 必须跟着分开
-export { ENGINES, normalizeEngineName, engineSpec, docKeyFor, cloudPrefixFor } from './engineSelect.js'
+export { ENGINES, normalizeEngineName, engineSpec, docKeyFor, cloudPrefixFor, resolveEngineName, DEFAULT_ENGINE, LEGACY_LORO_DOC_KEY } from './engineSelect.js'
+
+// 待推队列：离线期间攒改动、回网按序补推；库不替你接管网络，但给你「谁还没推上去」的账本
+export { createOutbox } from './outbox.js'
 
 // 一次性迁移：把「整块 JSON 覆盖写」的旧数据搬进来
 export { normalizeItem, readItems, importRows } from './migrate.js'

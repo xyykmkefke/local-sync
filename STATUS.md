@@ -88,6 +88,12 @@
   - 新增浏览器探针 `npm run probe:engine`（`tools/probe-default-engine.mjs`）：四个场景各开一个全新上下文，断言 `window.__app.engine`——① 无参数 → yjs ② `?engine=loro` → loro ③ 塞一份**真实的旧 Loro 快照**进 `local-sync:doc` → loro 且那 1 条被 `restoreDoc()` 恢复出来 ④ 有旧快照但点过「yjs」 → yjs。四场景全过、零报错。
   - `shot:console:yjs` 改成走**默认路径**（不再显式带 `?engine=yjs`），并把结论做成硬判据（默认是 yjs / 零 wasm 请求 / 无报错 / 断网能开能写 / 刷新不丢条数，任一不满足即非 0 退出），不再只打一份报告。其余四个跑 Loro 路径的验收脚本（`shot:console` / `-big` / `-chunk` / `-gist`）全部显式钉上 `?engine=loro`，否则换默认后它们会静默变成在测 Yjs。
   - 截图重跑：`console-yjs.png`（标题栏「引擎 yjs」、日志「Yjs（纯 JS，无 wasm）」）、`console-tab1.png`（「引擎 loro」，新文案「Loro（wasm 4.2 MB，模板化数据更小）」）。测试 93 → **96 项全过**（引擎解析 4 条新用例）。
+- **M3 收尾十一（离线期间的待推队列：攒得住、按序推、失败能续）：完成（2026-12-02）**
+  - 之前的「回网补一次」全是隐式的：每次编辑都触发同步（离线时每回都要把 6 轮退避打完），面板看不出「还有几条没推」，推送失败也只能等下一次人为触发。现在改成显式队列 `src/outbox.js`（`createOutbox`，已导出，子路径 `local-sync/outbox`）：`add` / `list` / `peek` / `ack(n)` / `clear` / `span`，按引擎分 key（`local-sync:outbox:<engine>`），坏 JSON 与 storage 写失败都自愈（降级为内存队列）。单测 6 项。
+  - 调试台改成 `drain()`：断网时一次请求都不发、只把「离线 N 条已排队」写进日志；有网时一次 `syncOnce` 的快照已含全部本地状态，成功就 ack 整批（**不逐条推**——逐条等于把同一份快照重复 PATCH，白烧 secondary 限流配额）；`busy`/`error` 一律不 ack，队列留着按 5→10→20→40→60s 退避自己再排一轮。手动「同步一次」与 8 秒轮询走 `forceDrain()`（队列空也要跑，否则拉不到远端新改动）。
+  - 可观测：`sync.status.pending` / `pendingSince`，面板多一列「待推」，队列非空时给一句「N 条改动在队列里等推送」；报错时错误优先，不被这句盖掉（拿掉视图里 hint 的覆盖顺序）。
+  - 验收 `npm run shot:console:queue`（`tools/shot-console-offline-queue.mjs`，硬判据非 0 退出）：断网写 3 条 → `pending: 3`、队列 kind 是三条「加了一条」、`last.at` 与开局一致（证明一次同步都没发起）、面板显示「待推 3 条」；回网 → 自动补齐、`pending: 0`、日志「回网补齐：3 条待推改动已按序推上去」、本地「云」2 key / 583 B；刷新后队列仍 0、3 条都在。截图 `console-offline-queue.png`、`console-offline-queue-after.png`。
+  - 踩坑与防回归：新增 `src/outbox.js` 忘了加进 `sw.js` 的 SHELL，**在线正常、断网整个应用起不来**（`window.__app` 直接不存在，`shot:console:yjs` 的断网步骤当场变红）。新增 `test/sw-shell.test.mjs`：从 `app/app.js` 顺着相对 import 走完整张图，逐个对 SHELL，漏一个就红；SW 版本升 v10（SHELL 67 条，`probe:sw` 全可达）。测试 96 → **106 项全过**。
 - **M3 收尾七（文档口径统一）：完成（2026-12-02）**
   - `docs/M0-验证结果.md` 加 §6「2026-12-02 复核」，把被后文推翻或补强的五条列成对照表（wasm「必须接受」→ Yjs 路径 0 次 wasm 请求；raw 未测 → 定位到 HTTP/2；500 条倍率 → 换语料倍率会变；并发未验证 → 顺序接力绿/严格并发仍只退避；发布面没想过 → `smoke:pack` 已跑）。
   - 纠正一处我先前写得过满的因果：M2 里「1.4MB raw 被对端掐断（`UND_ERR_SOCKET`）」与 M3 的「浏览器 HTTP/2 卡死」**是两个不同现象**，不能断言同因；能确定的只是「本机到该 CDN 的大响应不稳定，curl 却是 0.98s」。
@@ -111,7 +117,7 @@
 **下一个最值得做的**（按可验证性排序）：
 
 1. ~~定默认引擎~~ —— **已完成（收尾十）**：默认 Yjs，`?engine=loro` 显式切；「按体积自动选」撤掉，因为体积倍率随语料从 0.54 到 11.9 变，而自动选需要先知道内容类型。现在这条是回归项（`npm run probe:engine`）。
-2. **离线期间排队并按序全推**：现在只保证「回网补一次」，CRDT 快照语义下不丢数据，但如果期间赶上租约被占、重试耗尽，要等下一次触发。
+2. ~~离线期间排队并按序全推~~ —— **已完成（收尾十一）**：改动入队 `src/outbox.js`，断网零请求、面板显示待推几条，回网按序补推、成功才 ack、失败按退避自续。现在这条也是回归项（`npm run shot:console:queue`）。
 
 排在后面的才是：真机移动浏览器实测（iOS Safari 的 wasm/配额是真空白）。**完全不打算做**：为 Gist 做强一致、WS 传输层、跨账号共享。
 
