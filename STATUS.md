@@ -125,7 +125,13 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
-- **M3 收尾二十四（把「公开项目该有的」补齐：Pages 在线调试台 / CI 20-22-24 / 社区文件）：完成（2026-12-03）**
+- **M3 收尾二十五（依赖升级收口）：完成（2026-12-03）**
+  - dependabot 一次开了 4 个 PR（checkout 5→7、upload-pages-artifact 3→5、deploy-pages 4→5、typescript 5.6.3→7.0.2）。actions 三个属小风险，TS 7 是原生重写，不能「PR 绿了就算」——它的 check 当时根本没跑起来（`gh pr checks` 为空），所以先本地验。
+  - TS 7 本地验证：`npm ci` 后 `tsc --version` = 7.0.2；`types:check` 0 error（`strict` + `NodeNext` 编译 `tools/types-smoke.ts`）；`npm test` 134/134；`smoke:pack` 7 步绿（发布面第 ⑥ 步就是用 TS 7 在临时项目里编译 `import 'local-sync'`）。全绿后才合。
+  - 合并方式：`gh pr merge --merge --delete-branch` 逐个收（保留 dependabot 原提交），远端 `bcdc1f4 → 8d169f9`（四个 merge commit：`422d6ee` / `891e947` / `c640a08` / `8d169f9`）。
+  - 结果：CI 7 job 全绿（`checkout@7` 在 ubuntu + windows 都真跑了），`pack` 绿；Pages 用 `upload-pages-artifact@5` + `deploy-pages@5` 重新发布成功；本地 `shot:pages` 复验 `verdict.ok=true`（SW 接管、同步 synced、断网重载能起、0 pageErrors）。
+  - 中间三个 merge 触发的 pages 运行被 `concurrency: pages` 取消（`completed/cancelled`），属预期；最终 `8d169f9` 的 pages 成功。
+  - 文档：CHANGELOG 加「维护（2026-12-03）」段；重跑截图与仓库里的已提交版仅 peerId/时间不同，已 `git checkout -- docs/img` 还原，避免无意义二进制噪声。- **M3 收尾二十四（把「公开项目该有的」补齐：Pages 在线调试台 / CI 20-22-24 / 社区文件）：完成（2026-12-03）**
   - 之前「完备度审计」剩的四项缺口，能做的三项这轮全落地；iOS 真机配额仍然只能标「未验」。
   - **在线调试台**：`POST /repos/{owner}/{repo}/pages` 设 `build_type=workflow`，新增 `.github/workflows/pages.yml`——只组装 `app/` + `src/`（兄弟目录，`app.js` 的 `../src/...` 才成立）+ `pages/index.html` 根跳转，不用 branch 直发整仓（否则 `docs/`、`tools/`、`test/` 会出现在站点根）。站点 <https://xyykmkefke.github.io/local-sync/app/> 首次部署成功。
   - **线上验收**（`npm run shot:pages`，本机 Edge）：`window.__app` 存在、引擎标签 `引擎 yjs`、`navigator.serviceWorker.controller` 非空、`add + syncOnce → synced` 且面板 `.card` 含「已同步」、断网 `reload()` 后仍能起来、`pageErrors` 为空 → `verdict.ok=true`；截图 `docs/img/pages-demo.png`（在线同步后，快照 64 B、日志「sync: synced（有改动）」）与 `docs/img/pages-demo-offline.png`（头部「离线」、条目仍在、日志「改动照常写本地并进队列」），两张都看图核对过。
@@ -209,6 +215,7 @@
 ## 范围变更记录
 
 - 2026-12-01：立项依据纠偏（「Loro 官方称网络层/持久化层为社区空白」查无原文），切口收窄为「用户自有 Git/Gist 当后端」。详见 `docs/M0-验证结果.md` 的复核对照表。
+
 
 
 
