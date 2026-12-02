@@ -28,7 +28,9 @@ export const RULES = [
   },
   {
     id: 'home-path',
-    re: /(?:[A-Za-z]:\\\\?Users\\\\?|\/Users\/|\/home\/)[^\\/\s"'`]+/,
+    // 必须跟出一个真实路径段；`C:\Users\...` 这种文档里用省略号指代写法的不算，
+    // 否则「说明这条规则」的文档本身会被判红
+    re: /(?:[A-Za-z]:\\Users\\|\/Users\/|\/home\/)(?!(?:\.\.\.|…))[^\\/\s"'`]+/,
     why: '本机绝对路径：别人 clone 下来跑不了，还顺带暴露用户名',
     fix: '改成仓库相对路径（相对脚本用 $PSScriptRoot / import.meta.url）',
   },

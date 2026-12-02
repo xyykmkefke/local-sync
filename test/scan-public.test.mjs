@@ -13,6 +13,8 @@ test('公开前自检：真 token / 私有 gist id / 本机绝对路径 / 私有
 
   assert.equal(hit('gist ' + 'b9c27b07fb0a37960d4bfa79b951727a')[0].rule, 'gist-id')
   assert.equal(hit('$dir = "C:\\Users\\ASUS\\Desktop\\x"')[0].rule, 'home-path')
+  // 文档里用省略号指代「某个家目录」不算命中，否则讲这条规则的文档自己会红
+  assert.deepEqual(hit('扫 `C:\\Users\\...` 这类绝对路径'), [])
   assert.equal(hit('见 `../参考/立项方案.md`')[0].rule, 'private-ref')
   // 一行多处只报一条，不刷屏
   assert.equal(hit('ghp_' + 'b'.repeat(36) + ' 与 ../参考/x.md').length, 1)
