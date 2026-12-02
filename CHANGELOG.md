@@ -31,10 +31,16 @@
 - 134 项测试；CI 在 ubuntu + windows、Node 20 / 22 / 24 上跑。
 - 在线调试台：https://xyykmkefke.github.io/local-sync/app/
 
+### 维护（2026-12-03）
+
+- dependabot 的 4 个 PR 全部收掉：`actions/checkout` 5→7、`actions/upload-pages-artifact` 3→5、`actions/deploy-pages` 4→5、`typescript` 5.6.3→**7.0.2**。
+- TS 7 不是「CI 绿了就算」：先在本地单独验 `types:check`（0 error）、134 项测试、`smoke:pack`（含在临时项目里用 TS 7 编译 `import 'local-sync'`）才合。
+- 合并后 CI（ubuntu/windows × Node 20/22/24 六个 test + pack）7 job 全绿；Pages 用 v5 动作重新发布成功，站点复验 `verdict.ok=true`。
 ### 已知边界
 - 没有发布到 npm；包名 `local-sync` 在 registry 上属于别人。
 - 并发写者多时，CAS 后端会多花一轮「读 → 合并 → 写」；分片仍可能留孤儿分片。
 - iOS Safari 的 localStorage / 配额行为未在真机验证。
+
 
 
 
