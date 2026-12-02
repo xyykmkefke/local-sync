@@ -155,10 +155,13 @@ Gist 的硬约束（内容 ≥ 约 1MB 会被截断）是这层的起因。默�
 npm run app             # http://127.0.0.1:5173/app/index.html
 npm run shot:console    # Edge 双标签页 + 断网重开 + 回网补同步，自动截图并断言
 npm run shot:console:queue  # 断网写 3 条 → 队列攒 3 条 → 回网自动补齐 → 队列归零
+npm run shot:console:quota  # 把 localStorage 填满 → 加大记录 → 面板红字警告 → 清空间后恢复
 npm run probe:sw        # 逐条验证 sw.js 的 SHELL 列表是否都取得到
 ```
 
 **离线改动不悬空**：每次本地改动都进待推队列（`src/outbox.js`，按引擎分开存 `local-sync:outbox:<engine>`）。断网时一次请求都不发（以前是每次编辑都打一轮退避），面板显示「待推 N 条」；回网自动按序补推，成功才 ack，失败保留队列并按 5→10→20→40→60 秒退避自己再试——不依赖「用户再编辑一次」。这里说的「按序」不是一条一次请求：CRDT 快照本身包含全部本地状态，逐条推只会把同一份快照重复 PATCH，白烧配额，所以一次成功推送 ack 掉它覆盖到的整批。
+
+**存不下的时候要说出来**：快照写进 `localStorage` 失败（多数是配额满，Chromium 系约 5MB 字符）时不再静默——`sync.status.localPersist = 'failed'`，面板红字「本地快照写不进 localStorage（约 N KB）：刷新可能丢未同步的改动」，恢复后自动清掉。离线优先的应用里，静默失败等于「刷新一下，没同步的都在内存里蒸发了」。
 
 调试台支持两个 URL 参数：`?auto=0` 关掉自动同步（验收脚本用，避免悄悄烧掉 gist 配额）、`?chunk=20000` 调分片阈值（用来强制走进分片模式）。日志里会打印当前阈值，面板上有「分片 + manifest」标记。
 

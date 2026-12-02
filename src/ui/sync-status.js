@@ -98,7 +98,7 @@ export class SyncStatusElement extends HTMLElement {
 
     const hint = this.#root.querySelector('.hint')
     hint.textContent = view.hint || ''
-    hint.className = `hint ${view.tone === 'wait' ? 'wait' : 'bad'}`
+    hint.className = `hint ${view.hintTone === 'wait' ? 'wait' : 'bad'}`
     hint.hidden = !view.hint
 
     const grid = this.#root.querySelector('.grid')

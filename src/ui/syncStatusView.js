@@ -30,10 +30,13 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
   let tone = phase.tone
   let label = phase.label
   let hint = null
+  // 提示条的颜色：只有「真出错 / 真存不下」才是红；「排队等推送」「让过几次」是黄，别吓人
+  let hintTone = 'bad'
 
   // 空闲但很久没同步成功 → 提示可能没在跑
   if (status.phase === 'idle' && status.lastSyncAt && now - status.lastSyncAt > staleMs) {
     tone = 'wait'
+    hintTone = 'wait'
     hint = `${fmtAgo(status.lastSyncAt, now)}没同步过，轮询可能停了`
   }
   if (status.phase === 'idle' && !status.lastSyncAt) {
@@ -41,6 +44,7 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
     label = '还没同步过'
   }
   if (status.phase === 'busy' && status.holder?.owner) {
+    hintTone = 'wait'
     hint = `${status.holder.owner} 正持有租约，本次跳过（不写、不丢数据）`
   }
 
@@ -55,10 +59,18 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
   }
   // 没有错误但确实退避过（比如对方占着租约）：也要说清楚，否则用户以为「什么都没发生」
   if (!err && (status.retries ?? 0) > 0) {
+    hintTone = 'wait'
     hint = `这一轮让了 ${status.retries} 次（共等 ${Math.round((status.retryWaitMs ?? 0) / 1000)} 秒）${status.retryCode ? '，原因 ' + status.retryCode : ''}`
   }
+  // 本地快照写不进 localStorage：数据只在内存里，刷新就没了——这比「同步慢」严重，必须显眼
+  if (!err && status.localPersist === 'failed') {
+    tone = 'bad'
+    hint = `本地快照写不进 localStorage（约 ${Math.round((status.localPersistBytes ?? 0) / 1024)} KB）：刷新可能丢未同步的改动，先让它同步成功`
+  }
+
   // 有排队但没报错：告诉用户「这些改动没丢，在等推送」
   if (!err && !hint && (status.pending ?? 0) > 0) {
+    hintTone = 'wait'
     hint = `${status.pending} 条改动在队列里等推送（离线时等回网，失败会自动重试）`
   }
 
@@ -74,6 +86,7 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
     tone,
     label,
     hint,
+    hintTone: hint ? hintTone : null,
     items,
     meta: [
       { key: 'mode', label: '存储', value: status.mode === 'chunked' ? '分片 + manifest' : status.mode === 'single' ? '单文件' : '—' },
