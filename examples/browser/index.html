@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>local-sync 浏览器最小示例</title>
+<style>
+  :root { color-scheme: light; }
+  body { font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #1f2328; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #59636e; margin: 0 0 20px; }
+  .row { display: flex; gap: 8px; }
+  input { flex: 1; padding: 8px 10px; border: 1px solid #d1d9e0; border-radius: 6px; font: inherit; }
+  button { padding: 8px 14px; border: 1px solid #d1d9e0; border-radius: 6px; background: #f6f8fa; font: inherit; cursor: pointer; }
+  button:hover { background: #eef2f5; }
+  .status { margin: 14px 0 6px; font-size: 13px; color: #59636e; }
+  ul { list-style: none; padding: 0; margin: 0; border-top: 1px solid #d1d9e0; }
+  li { display: flex; justify-content: space-between; padding: 9px 2px; border-bottom: 1px solid #eaeef2; }
+  .meta { color: #8b949e; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>local-sync 浏览器最小示例</h1>
+<p class="sub">同步目标是 <code>localStorage</code>（当「云」用）。同一个浏览器开两个标签页，一个加条目、另一个点同步，就能看到它被拉过来。</p>
+
+<div class="row">
+  <input id="text" placeholder="输入一条，回车或点添加" autocomplete="off">
+  <button id="add">添加</button>
+  <button id="sync">同步</button>
+</div>
+<p class="status" id="status">正在初始化…</p>
+<ul id="list"></ul>
+
+<!-- 关键一行：让 src/doc/yjs.js 里的 import 'yjs' 在浏览器里解析到仓库内 vendor 的纯 JS 构建 -->
+<script type="importmap">
+{ "imports": { "yjs": "../../app/vendor/yjs/yjs.mjs" } }
+</script>
+
+<script type="module">
+import { createSync } from '../../src/createSync.js'
+import { createYjsAdapter } from '../../src/doc/yjs.js'
+import { createLocalStorageBackend } from '../../app/localBackend.js'
+
+const adapter = createYjsAdapter() // 示例只开单标签页；多标签页要各自不同的 peerId（sessionStorage）
+const backend = createLocalStorageBackend({ prefix: 'local-sync:example-cloud:' })
+const sync = createSync({ adapter, backend, owner: 'example-browser' })
+const items = adapter.doc.getMap('items')
+
+const $ = (id) => document.getElementById(id)
+
+function render(statusText) {
+  const rows = [...items.entries()].sort((a, b) => (a[1].at ?? 0) - (b[1].at ?? 0))
+  $('list').innerHTML = rows.length
+    ? rows.map(([id, v]) => `<li><span>${escapeHtml(v.text)}</span><span class="meta">${id}</span></li>`).join('')
+    : '<li class="meta">（空清单，先加一条）</li>'
+  if (statusText) $('status').textContent = statusText
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+
+async function runSync(label) {
+  const r = await sync.syncOnce()
+  const s = sync.status
+  const text = `${label}：${r.status}${r.reason ? `（${r.reason}）` : ''} · ${s.mode ?? '—'} · ${s.bytes} B · 本地改动 ${s.localChanges} / 远端改动 ${s.remoteChanges}`
+  render(text)
+  return { ...r, text }
+}
+
+async function add(text) {
+  const t = String(text ?? $('text').value).trim()
+  if (!t) return null
+  const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
+  items.set(id, { text: t, done: false, at: Date.now() })
+  adapter.commit()
+  $('text').value = ''
+  return runSync('推送')
+}
+
+$('add').onclick = () => add()
+$('text').onkeydown = (e) => { if (e.key === 'Enter') add() }
+$('sync').onclick = () => runSync('同步')
+
+// 首次进来先拉一遍：同一个「云」里可能已经有别的标签页写的内容
+await runSync('首次拉取')
+render()
+
+// 给验收脚本用的钩子（真实使用不需要）
+window.__example = { add, runSync, adapter, sync, items }
+</script>
+</body>
+</html>

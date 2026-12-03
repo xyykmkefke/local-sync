@@ -125,6 +125,13 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
+- **M3 收尾二十七（示例工程 + 英文 README）：完成（2026-12-03）**
+  - 缺口：README 有三行接入，但没有一个「照抄就能跑」的工程；仓库也没英文入口，非中文读者只能看代码。
+  - `examples/node-cli/`：清单 CLI（文件后端、零 token），`add / list / done / sync`；每次运行新进程 → 先拉、改本地、再推。`test/examples.test.mjs` 真起三个子进程验证跨进程持久化，全量 135 → **136 项**。
+  - `examples/browser/`：单页最小示例，`localStorage` 当云；HTML 里一个 import map 把 `yjs` 指向 `app/vendor/yjs/yjs.mjs`，于是 `src/doc/yjs.js` 的裸导入在浏览器里也能解析——不用打包。验收 `npm run shot:example`：Edge 真跑「加两条 → synced → 刷新后拉回 2 条」，`pageErrors: []`，`ok: true`；截图 `docs/img/example-browser.png` 与 `-after-reload.png`，均看图核对。
+  - 首次跑抓到一个 404 控制台报错（缺 favicon），加 `data:` 空图标后 0 报错——示例也不该容忍噪声。
+  - `README.en.md`：英文简版（安装三条路、三行用法、后端判据表、soak 数字、示例与安全/许可），中文 README 标为 canonical，两页互链。
+  - `package.json` 加 `example:node` / `shot:example`。
 - **M3 收尾二十六（多写者长跑 soak）：完成（2026-12-03）**
   - 缺口：并发证据全是秒级的（单次 409、40/80ms 退避、租约抢一次），能证明「逻辑上不丢」，证明不了「连续跑一刻钟、断网反复来了又走、快照涨到 285 KB 进分片」之后还不丢。
   - 做法 `tools/soak.mjs`：3 个**独立进程**写者共享一个文件后端目录，各写唯一条目（`w<i>-<序号>`）；后端包一层注入 2–11ms 延迟与 4–9 秒断网窗口（抛 `NETWORK_DOWN`）。刻意不用 Gist/仓库后端——一刻钟几百次 PUT 只会撞限流，测到的是 GitHub 的限流器。收尾走「stop → 等手上同步结束 → settle 到总数」协议，再起新设备只读核对。
