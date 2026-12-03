@@ -266,7 +266,22 @@ export async function runSoak({
     dir: ownsDir ? '<临时目录已删除>' : ownDir,
   }
 
-  for (const c of children) c.child.kill()
+  // 收摊必须等子进程真的退出：Node 24 的 Windows 上，只 kill() 不等 exit 会让父进程
+  // 带着未关闭的 ChildProcess/管道句柄活着，`node --test` 于是卡在「测试跑完了却不退出」。
+  const waitExit = (child, ms) => new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve()
+    const t = setTimeout(resolve, ms)
+    child.once('exit', () => { clearTimeout(t); resolve() })
+  })
+  for (const c of children) {
+    if (c.child.exitCode === null && c.child.signalCode === null) c.child.kill()
+  }
+  await Promise.all(children.map((c) => waitExit(c.child, 5_000)))
+  for (const c of children) {
+    c.child.stdout?.destroy()
+    c.child.stderr?.destroy()
+  }
+
   if (!quiet) console.log(JSON.stringify(summary, null, 2))
   if (ownsDir) await fs.rm(ownDir, { recursive: true, force: true })
   return summary
