@@ -131,7 +131,7 @@
   - 15 分钟基线（seed 20261203）：**5082 条唯一写入、79 次注入断网，三方条目集逐键相同，新设备读全 5082 条**；同步结果 45.6% 成功 / 28.7% 忙 / 25.8% 失败（失败几乎全是注入断网，改动留本地下一轮补）；失败细分 `NETWORK_DOWN 1177`、`VERSION_CONFLICT 108`、`READBACK_MISMATCH 18`、`EPERM 7`。快照 285 KB，后半段自动进 `chunked`。
   - 当晚再跑 30 分钟（seed 20261204）：**9993 条、167 次断网、快照 566 KB，同样三方一致、新设备读全 9993 条**；成功 42.1% / 忙 30.3% / 失败 27.6%，比例与 15 分钟那轮基本一致。条目数近似线性增长，没出现「跑久了才开始丢」。
   - 三个坑（都修在脚本里）：① 写者原先 `sleep(90s)` 后自己 `exit(0)`，父进程到点只看到 `ERR_IPC_CHANNEL_CLOSED`——现在常驻等指令 + `disconnect` 兜底；② stop 与 in-flight 同步相撞时 `syncOnce` 一直回 `skipped`，收敛循环 45 秒空转 2100 万轮——现在 stop 先等循环真结束；③ 文件后端临时名带 pid，同进程多实例抢同一临时文件出 `EPERM`——这条决定了必须一写者一进程。
-  - 门禁：`test/soak-smoke.test.mjs`（12 秒版）进 `npm test`，全量 134 → **135 项**；夜间 `.github/workflows/soak.yml`（每天 03:17 UTC，10 分钟，可手动传 `seconds`）。
+  - 门禁：`test/soak-smoke.test.mjs`（12 秒版）进 `npm test`，全量 134 → **135 项**；夜间 `.github/workflows/soak.yml`（每天 03:17 UTC，10 分钟，可手动传 `seconds`）。手动派发一次在 ubuntu-latest / Node 22 上跑绿（run `47026149112`）：3771 条、三方一致、新设备读全、`single` 模式、`ok: true`。
   - 边界：只测文件后端与 Windows 本机；故障是注入的，不含 DNS/代理/TLS/半包；三进程同机，无网络分区，租约 30 秒过期路径未被逼到；不是性能基准。
 - **M3 收尾二十五（依赖升级收口）：完成（2026-12-03）**
   - dependabot 一次开了 4 个 PR（checkout 5→7、upload-pages-artifact 3→5、deploy-pages 4→5、typescript 5.6.3→7.0.2）。actions 三个属小风险，TS 7 是原生重写，不能「PR 绿了就算」——它的 check 当时根本没跑起来（`gh pr checks` 为空），所以先本地验。

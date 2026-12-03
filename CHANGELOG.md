@@ -34,7 +34,7 @@
 ### 可靠性（2026-12-03）
 
 - 新增多写者长跑 `npm run soak`：3 个独立进程写者 + 注入延迟 / 断网窗口，跑完强制收敛并用新设备只读核对；15 分钟基线 5082 条、30 分钟 9993 条，两次都三方一致且新设备读全。数字与边界见 `docs/可靠性-多写者长跑-2026-12-03.md`。
-- `test/soak-smoke.test.mjs` 12 秒版进 `npm test`（134 → 135 项）；`.github/workflows/soak.yml` 每天 03:17 UTC 跑 10 分钟。
+- `test/soak-smoke.test.mjs` 12 秒版进 `npm test`（134 → 135 项）；`.github/workflows/soak.yml` 每天 03:17 UTC 跑 10 分钟，手动派发一次在 ubuntu 上跑绿（3771 条、三方一致）。
 
 ### 维护（2026-12-03）
 
