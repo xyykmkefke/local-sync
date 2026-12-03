@@ -125,6 +125,14 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
+- **M3 收尾二十六（多写者长跑 soak）：完成（2026-12-03）**
+  - 缺口：并发证据全是秒级的（单次 409、40/80ms 退避、租约抢一次），能证明「逻辑上不丢」，证明不了「连续跑一刻钟、断网反复来了又走、快照涨到 285 KB 进分片」之后还不丢。
+  - 做法 `tools/soak.mjs`：3 个**独立进程**写者共享一个文件后端目录，各写唯一条目（`w<i>-<序号>`）；后端包一层注入 2–11ms 延迟与 4–9 秒断网窗口（抛 `NETWORK_DOWN`）。刻意不用 Gist/仓库后端——一刻钟几百次 PUT 只会撞限流，测到的是 GitHub 的限流器。收尾走「stop → 等手上同步结束 → settle 到总数」协议，再起新设备只读核对。
+  - 15 分钟基线（seed 20261203）：**5082 条唯一写入、79 次注入断网，三方条目集逐键相同，新设备读全 5082 条**；同步结果 45.6% 成功 / 28.7% 忙 / 25.8% 失败（失败几乎全是注入断网，改动留本地下一轮补）；失败细分 `NETWORK_DOWN 1177`、`VERSION_CONFLICT 108`、`READBACK_MISMATCH 18`、`EPERM 7`。快照 285 KB，后半段自动进 `chunked`。
+  - 当晚再跑 30 分钟（seed 20261204）：**9993 条、167 次断网、快照 566 KB，同样三方一致、新设备读全 9993 条**；成功 42.1% / 忙 30.3% / 失败 27.6%，比例与 15 分钟那轮基本一致。条目数近似线性增长，没出现「跑久了才开始丢」。
+  - 三个坑（都修在脚本里）：① 写者原先 `sleep(90s)` 后自己 `exit(0)`，父进程到点只看到 `ERR_IPC_CHANNEL_CLOSED`——现在常驻等指令 + `disconnect` 兜底；② stop 与 in-flight 同步相撞时 `syncOnce` 一直回 `skipped`，收敛循环 45 秒空转 2100 万轮——现在 stop 先等循环真结束；③ 文件后端临时名带 pid，同进程多实例抢同一临时文件出 `EPERM`——这条决定了必须一写者一进程。
+  - 门禁：`test/soak-smoke.test.mjs`（12 秒版）进 `npm test`，全量 134 → **135 项**；夜间 `.github/workflows/soak.yml`（每天 03:17 UTC，10 分钟，可手动传 `seconds`）。
+  - 边界：只测文件后端与 Windows 本机；故障是注入的，不含 DNS/代理/TLS/半包；三进程同机，无网络分区，租约 30 秒过期路径未被逼到；不是性能基准。
 - **M3 收尾二十五（依赖升级收口）：完成（2026-12-03）**
   - dependabot 一次开了 4 个 PR（checkout 5→7、upload-pages-artifact 3→5、deploy-pages 4→5、typescript 5.6.3→7.0.2）。actions 三个属小风险，TS 7 是原生重写，不能「PR 绿了就算」——它的 check 当时根本没跑起来（`gh pr checks` 为空），所以先本地验。
   - TS 7 本地验证：`npm ci` 后 `tsc --version` = 7.0.2；`types:check` 0 error（`strict` + `NodeNext` 编译 `tools/types-smoke.ts`）；`npm test` 134/134；`smoke:pack` 7 步绿（发布面第 ⑥ 步就是用 TS 7 在临时项目里编译 `import 'local-sync'`）。全绿后才合。

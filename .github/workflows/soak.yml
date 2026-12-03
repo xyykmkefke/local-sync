@@ -1,0 +1,34 @@
+name: soak
+
+# 夜间长跑：把「多写者并发 + 断网 + 恢复」放到时间维度上验一遍。
+# 为什么不在 ci.yml 里：15 分钟不是每次 push 该付的成本；这里每天一次、也可手动派发。
+# 注意：这是 Linux 上的文件后端（3 个进程 = 3 个 pid）。Windows 的文件语义由 ci.yml 里的 12 秒版覆盖。
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: '跑多久（秒）'
+        required: false
+        default: '600'
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 多写者长跑（默认 10 分钟）
+        run: node tools/soak.mjs --seconds ${{ github.event.inputs.seconds || 600 }}
+      - name: 失败时把完整 JSON 留下
+        if: failure()
+        run: echo "跑 soak 失败：看上面 JSON 的 converge / perWriter.errorCodes / durableReader"
