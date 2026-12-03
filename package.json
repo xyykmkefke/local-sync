@@ -123,6 +123,8 @@
     "scan:public": "node tools/scan-public.mjs",
     "probe:repo": "node tools/repo-probe.mjs",
     "types:check": "tsc -p tsconfig.types.json",
+    "soak": "node tools/soak.mjs",
+    "soak:15m": "node tools/soak.mjs --seconds 900",
     "shot:pages": "node tools/shot-pages-demo.mjs"
   },
   "dependencies": {

@@ -28,8 +28,13 @@
 
 ### 演示与测试
 - 浏览器同步调试台（PWA、可离线、Service Worker 预缓存应用外壳），支持 Gist / 仓库 / 本地存储三种后端、双标签页广播、待推队列、配额提示。
-- 134 项测试；CI 在 ubuntu + windows、Node 20 / 22 / 24 上跑。
+- 135 项测试；CI 在 ubuntu + windows、Node 20 / 22 / 24 上跑。
 - 在线调试台：https://xyykmkefke.github.io/local-sync/app/
+
+### 可靠性（2026-12-03）
+
+- 新增多写者长跑 `npm run soak`：3 个独立进程写者 + 注入延迟 / 断网窗口，跑完强制收敛并用新设备只读核对；15 分钟基线 5082 条、30 分钟 9993 条，两次都三方一致且新设备读全。数字与边界见 `docs/可靠性-多写者长跑-2026-12-03.md`。
+- `test/soak-smoke.test.mjs` 12 秒版进 `npm test`（134 → 135 项）；`.github/workflows/soak.yml` 每天 03:17 UTC 跑 10 分钟。
 
 ### 维护（2026-12-03）
 
