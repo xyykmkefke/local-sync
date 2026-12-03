@@ -2,6 +2,22 @@
 
 版本号是包内标识（`package.json` 里 `private: true`，不发布到 npm）；下面按日期记**能做出来的变化**，每条都能在仓库里找到对应提交与测试。
 
+## [0.1.0] - 2026-12-03
+
+阶段性收尾版本，也是第一个「别人拿去能跑起来」的形态。相对 0.0.1 没有改协议、没有加后端，只补了**可复现的可靠性证据**和**上手入口**。
+
+### 新增
+- **多写者长跑**：`npm run soak`（3 个独立进程写者 + 注入延迟与断网），跑完强制收敛并用全新设备只读核对。15 分钟 5082 条、30 分钟 9993 条，两次都三方逐键一致、新设备读全；linux 夜间、每天 03:17 UTC 的 `soak.yml` 也在跑。数字与边界见 `docs/可靠性-多写者长跑-2026-12-03.md`。
+- **两个可跑示例**：`examples/node-cli/`（清单 CLI，文件后端、零 token，`add/list/done/sync`，每次新进程先拉后推）与 `examples/browser/`（单页、零打包，import map 把 `yjs` 指到仓库内 vendor 构建）。都有真实验收脚本：`test/examples.test.mjs` 起三个子进程验持久化，`npm run shot:example` 用 Edge 跑「加两条 → 同步 → 刷新后仍在」并出截图。
+- **英文入口**：`README.en.md`（安装三条路、三行用法、后端判据表、soak 数字、示例、安全/许可），中文版标为 canonical 并互链。
+
+### 修复
+- Node 24 + Windows 上 `node --test` 不退出：soak 收摊只 `kill()` 不等 `exit`，父进程带着未关闭的子进程与管道句柄。改为 kill 后 `await exit`（5 秒兜底）并销毁 stdout/stderr。
+
+### 口径
+- 测试 134 → **136** 项（新增 soak 12 秒门禁 + 示例 CLI）；`scan:public` 229 个已跟踪文件 0 处。
+- 仍未验证：iOS Safari 真机的 localStorage 配额与 7 天驱逐（文档里照实标「未验证」）；soak 只覆盖文件后端与同机多进程。
+
 ## [0.0.1] - 2026-12-03
 
 首个公开版本（仓库 public，走 `npm i github:xyykmkefke/local-sync` / tarball / 本地路径三条安装路，`npm i local-sync` 装到的是别人的包）。
