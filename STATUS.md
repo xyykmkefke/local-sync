@@ -132,6 +132,7 @@
   - 首次跑抓到一个 404 控制台报错（缺 favicon），加 `data:` 空图标后 0 报错——示例也不该容忍噪声。
   - `README.en.md`：英文简版（安装三条路、三行用法、后端判据表、soak 数字、示例与安全/许可），中文 README 标为 canonical，两页互链。
   - `package.json` 加 `example:node` / `shot:example`。
+  - CI 上抓到一个只在 Node 24 + Windows 出现的挂起：soak 收摊只 `child.kill()` 不等 `exit`，父进程带着未关闭的 ChildProcess/管道句柄，`node --test` 跑完测试后不退出（job 挂了 20 分钟仍 in_progress）。改成 kill 后等 `exit`（5 秒兜底）并销毁 stdout/stderr，取消旧 run 重跑，7 job 全绿。
 - **M3 收尾二十六（多写者长跑 soak）：完成（2026-12-03）**
   - 缺口：并发证据全是秒级的（单次 409、40/80ms 退避、租约抢一次），能证明「逻辑上不丢」，证明不了「连续跑一刻钟、断网反复来了又走、快照涨到 285 KB 进分片」之后还不丢。
   - 做法 `tools/soak.mjs`：3 个**独立进程**写者共享一个文件后端目录，各写唯一条目（`w<i>-<序号>`）；后端包一层注入 2–11ms 延迟与 4–9 秒断网窗口（抛 `NETWORK_DOWN`）。刻意不用 Gist/仓库后端——一刻钟几百次 PUT 只会撞限流，测到的是 GitHub 的限流器。收尾走「stop → 等手上同步结束 → settle 到总数」协议，再起新设备只读核对。
