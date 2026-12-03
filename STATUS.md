@@ -125,6 +125,13 @@
   - 验收 `npm run shot:console:backend`：真渲染后进 shadow DOM 读 `.meta [data-key="backend"]`，断言含「浏览器本地存储」「无 CAS」「租约」，`verdict.ok = true`，截图 `docs/img/console-backend-cas.png`（默认后端那行确实在面板上，不是只在文档里）。
   - 测试 122 → **124 项全过**（视图能力位 1 项、仓库 `hasCas` 1 项）；`scan:public` 0 处。顺带修掉 M3 §7 里一条过时的「离线队列没做」——收尾十一已完成，之前忘划掉。
   - 口径备注：`file` / `localStorage` 标 `false` 不是保守起见，而是它们「先校验 baseSha 再写」属于 check-then-write，两个进程/两个标签页仍可能同时通过；`memory` 标 `true` 是因为单文件检查与写在同一同步段完成。
+- **M3 收尾二十八（阶段性收尾：打 v0.1.0）：完成（2026-12-03）**
+  - 判定：功能面不缺（协议、三种后端、双引擎、136 项门禁、长跑证据、两个示例、中英 README、在线调试台都已落地且可复验），缺的只是「阶段边界」标记与两处会误导人的过期内容。
+  - 版本 0.0.1 → **0.1.0**（`package.json` + `package-lock`）。0.0.1 是「内核能跑」，0.1.0 是「别人拿去能跑起来」：差别就是 soak 的可靠性证据、两个零 token 示例、英文入口。CHANGELOG 补 `[0.1.0]` 段。
+  - `docs/下一阶段-长方案.md` 顶部加归档说明：P1–P5 全部完成、基线从 72 项变 136 项，保留原文只作决策记录，不再按它排期。
+  - 收尾体检：本地与远端 `e3da7f6` 一致、工作区干净；`npm test` 136/0、`types:check` 0 error、`scan:public` 229 文件 0 处、`smoke:pack` 7 步 ok；工作区 `check_conventions.py` 74 PASS / 3 FAIL（3 个 FAIL 全在别的主题：GitHub主页、原作星系、生成艺术，本主题 0 FAIL）。
+  - 明确没做：iOS 真机配额/驱逐（用户暂停，文档照实标「未验证」）、仓库后端长跑、带 token 的示例、发布 npm、WS 传输层。
+  - 未解决的外部项：`github.com:443` 间歇不可达，收尾期间用 Contents API 重放提交，网络恢复后 `git fetch + reset --hard` 已把本地 ref 对齐（tree 始终为 `a78f642`）。
 - **M3 收尾二十七（示例工程 + 英文 README）：完成（2026-12-03）**
   - 缺口：README 有三行接入，但没有一个「照抄就能跑」的工程；仓库也没英文入口，非中文读者只能看代码。
   - `examples/node-cli/`：清单 CLI（文件后端、零 token），`add / list / done / sync`；每次运行新进程 → 先拉、改本地、再推。`test/examples.test.mjs` 真起三个子进程验证跨进程持久化，全量 135 → **136 项**。
