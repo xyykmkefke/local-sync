@@ -2,6 +2,8 @@
 
 [![ci](https://github.com/xyykmkefke/local-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/xyykmkefke/local-sync/actions/workflows/ci.yml) [![pages](https://github.com/xyykmkefke/local-sync/actions/workflows/pages.yml/badge.svg)](https://github.com/xyykmkefke/local-sync/actions/workflows/pages.yml) [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](package.json)
 
+[English README（简版）](./README.en.md)
+
 ## 1. 用途
 
 把 Yjs / Loro 文档同步到**用户自己的** GitHub Gist、Git 仓库或本地文件，不需要自建服务器、不需要第三方账号、不造 CRDT 算法。一句话：给本地优先 PWA 补上「让 CRDT 真正跑在用户自己存储上」的那一层。
@@ -307,6 +309,22 @@ node --test test/soak-smoke.test.mjs # 12 秒版，CI 每次跑
 15 分钟基线（Windows 本机，seed 20261203）：**5082 条唯一写入、79 次注入断网，三方集合完全相同，新设备读全 5082 条**；快照涨到 285 KB，后半段自动进了分片模式。当晚再跑 30 分钟（seed 20261204）：**9993 条、167 次断网、快照 566 KB，同样三方一致、新设备读全**，成功/忙/失败的比例基本没变。完整数字、错误码拆分、三个踩坑与边界见 `docs/可靠性-多写者长跑-2026-12-03.md`。
 
 夜间 CI：`.github/workflows/soak.yml`，每天 03:17 UTC 跑 10 分钟（也可手动派发传 `seconds`）；已手动派发跑绿一次（ubuntu、3771 条、三方一致）。**别把它当性能基准**——延迟是人为注入的，`busy` 比例取决于写者节奏；它证明的是「不丢」，不是「能扛多少写者」。
+
+## 4.10 两个可直接跑的示例
+
+文档里的三行接入，落到两个真能跑的最小工程（都带验收，不是贴代码片段）：
+
+- `examples/node-cli/`：清单 CLI（文件后端、零 token）。`add / list / done / sync`，每次运行都是新进程——先拉、改本地、再推。测试真起三个子进程验证跨进程持久化。
+- `examples/browser/`：一个页面，把 `localStorage` 当「云」，用 import map 让 `src/doc/yjs.js` 里的 `import 'yjs'` 解析到仓库内 vendor 的纯 JS 构建。`npm run shot:example` 用 Edge 真跑「加两条 → 同步 → 刷新后仍在」，截图 `docs/img/example-browser*.png`。
+
+```bash
+node examples/node-cli/index.mjs add "买牛奶"
+node examples/node-cli/index.mjs list
+npm run app            # 然后打开 /examples/browser/index.html
+npm run shot:example   # 浏览器示例的真实验收（Edge）
+```
+
+两个示例都刻意不引框架、不打包；换后端只改一行（`createFileBackend` → `createGistBackend` / `createRepoBackend`）。
 
 ## 5. 参考来源
 
