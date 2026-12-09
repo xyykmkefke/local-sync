@@ -130,7 +130,7 @@
     "shot:pages": "node tools/shot-pages-demo.mjs"
   },
   "dependencies": {
-    "loro-crdt": "1.19.1",
+    "loro-crdt": "1.20.0",
     "yjs": "13.6.33"
   },
   "devDependencies": {
