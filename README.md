@@ -10,6 +10,8 @@
 
 **在线调试台**：<https://xyykmkefke.github.io/local-sync/app/>（GitHub Pages，只有 app/ 与 src/；纯前端、无后端，填的 Gist / 仓库 token 只存在你自己的浏览器里）。本地怎么起见 §4.4。
 
+> **边界（选型前必读）**：Gist 后端无 CAS，只支持单写者；多写者请用 Git 仓库后端（有 CAS，见 §4.7）。
+
 ## 2. 状态
 
 **进行中 · M0/M1/M2/M3 已落地**（2026-12-01，2026-12-03 收尾）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。

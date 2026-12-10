@@ -6,6 +6,10 @@
 import { contentSha } from '../lease.js'
 
 const API = 'https://api.github.com'
+// 单次 Gist API 请求的超时预算：网络挂起时必须能失败，交给上层重试逻辑判断，而不是无限等待。
+const REQUEST_TIMEOUT_MS = 30_000
+// raw 直链用于下载大文件，给更长的预算。
+const RAW_TIMEOUT_MS = 60_000
 
 export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch, apiBase = API } = {}) {
   if (!gistId) throw new Error('createGistBackend: 需要 gistId')
@@ -17,8 +21,10 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
 
   async function request(path, init = {}) {
     stats.requests++
-    const res = await fetchImpl(apiBase + path, {
+    const requestInit = {
       ...init,
+      // 调用方显式传入的 signal 优先；否则补默认超时。放在 ...init 之后才能覆盖 undefined。
+      signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: {
         accept: 'application/vnd.github+json',
         authorization: `Bearer ${token}`,
@@ -26,7 +32,8 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
         ...(init.body ? { 'content-type': 'application/json' } : {}),
         ...(init.headers || {}),
       },
-    })
+    }
+    const res = await fetchImpl(apiBase + path, requestInit)
     stats[init.method === 'PATCH' ? 'patches' : 'gets']++
     if (!res.ok) {
       const body = await res.text().catch(() => '')
@@ -80,7 +87,7 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         stats.raw++
-        const res = await fetchImpl(url, { signal: AbortSignal.timeout(60_000) })
+        const res = await fetchImpl(url, { signal: AbortSignal.timeout(RAW_TIMEOUT_MS) })
         if (res.ok) return await res.text()
         last = new Error(`raw ${res.status}`)
       } catch (e) {
@@ -209,7 +216,7 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
       const body = { files: Object.fromEntries(targets.map((n) => [n, null])) }
       stats.requests++
       stats.patches++
-      const res = await fetchImpl(apiBase + `/gists/${gistId}`, {
+      const deleteInit = {
         method: 'PATCH',
         headers: {
           accept: 'application/vnd.github+json',
@@ -218,7 +225,9 @@ export function createGistBackend({ gistId, token, fetchImpl = globalThis.fetch,
           'content-type': 'application/json',
         },
         body: JSON.stringify(body),
-      })
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }
+      const res = await fetchImpl(apiBase + `/gists/${gistId}`, deleteInit)
       if (!res.ok) throw new Error(`gist 删除失败 ${res.status}`)
       await res.json().catch(() => null)
       for (const n of targets) cache?.delete(n)
