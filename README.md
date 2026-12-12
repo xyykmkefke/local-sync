@@ -297,6 +297,27 @@ await sync.syncOnce()
 
 能力位是公开的：后端对象上有 `hasCas`（Gist/文件/浏览器本地存储为 `false`，仓库与内存为 `true`），`createSync().status` 里带 `backend` 与 `hasCas`，面板上直接写成「后端 浏览器本地存储 · 租约（无 CAS）」、仓库那边写成「CAS 写前校验 · 免租约」——用户不必翻文档才知道自己走的是哪套互斥。验收：`npm run shot:console:backend`（渲染后读 shadow DOM 断言这句话真的在面板上，截图 `docs/img/console-backend-cas.png`）。
 
+### 4.8.1 多写者降级可见性（`degraded` / `warn`）
+
+无 CAS 后端（Gist / 文件 / localStorage）检测到**多写者迹象**时，库不会自动切后端（原因见上），但会把「可能丢更新」显式说出来，绝不静默：
+
+- `status.degraded`（boolean）+ `status.degradedReason`（string | null）：两个信号——① 一轮同步里 `status.conflicts` 增长；② 租约在短时间内于多个设备之间反复易主——命中任一即置 `true`，并在 5 分钟窗口内保持（窗口内即便某轮同步成功也不悄悄收回）。
+- `syncOnce()` 的返回体在该状态下带 `warn`（字段名固定为 `warn`）：
+
+```js
+const r = await sync.syncOnce()
+if (r.warn) {
+  // r.warn = {
+  //   code: 'DEGRADED_MULTI_WRITER',
+  //   message: '本轮同步出现写冲突（conflicts 增长）。当前后端无 CAS，可能丢更新，建议改用 Git 仓库后端'
+  // }
+  console.warn(r.warn.code, r.warn.message)
+}
+```
+
+- CAS 后端（Git 仓库）`degraded` 恒为 `false`、永不附 `warn`；单写者路径的返回形状与成功语义一字不变——**旧调用方不读新字段也照常工作**。
+- 面板（`<sync-status>` / `deriveView`）在 `degraded` 时显示红字「检测到多写者并发……当前后端无 CAS，可能丢更新，请改用 Git 仓库后端」。
+
 ## 4.9 多写者长跑（soak）：并发不丢的时间证据
 
 上面所有并发结论都来自秒级测试。要回答「连续跑一刻钟、断网反复来了又走，还丢不丢」，用 `npm run soak`：

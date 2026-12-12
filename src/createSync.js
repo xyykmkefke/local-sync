@@ -52,11 +52,73 @@ export function createSync({
     // 后端能力位：状态面板用它把「这个后端有没有 CAS」说清楚，而不是让用户去翻文档
     backend: backend.kind ?? 'unknown',
     hasCas: !!backend.hasCas,
+    // 降级可见性（P0-2）：只在「无 CAS 后端」上，检测到多写者迹象时转 true。
+    // 这只是把「可能丢更新」显式说出来，绝不自动切后端、也不改单写者成功语义。
+    degraded: false,
+    degradedReason: null,
     // 互斥策略：cas（乐观并发，无租约）| lease（租约 + 读回）
     mutex: backend.hasCas ? 'cas' : 'lease',
   }
   let timer = null
   let running = false
+
+  // —— 多写者降级检测（P0-2）：只对无 CAS 后端生效 ——
+  // 信号来源两条：① 一轮同步里 conflicts 增长；② 租约在短时间内于多个设备间易主。
+  // 都只做「事后推断」（库看不见真实写者数），命中后在窗口内保持 degraded，过期自然回落。
+  const DEGRADE_WINDOW_MS = 5 * 60_000
+  const HOLDER_FLAP_WINDOW_MS = 60_000
+  let lastDegradeAt = null
+  let lastDegradeReason = null
+  const holderObservations = [] // { owner, at }
+
+  function pruneHolderObservations(t) {
+    while (holderObservations.length && t - holderObservations[0].at > HOLDER_FLAP_WINDOW_MS) holderObservations.shift()
+  }
+
+  function noteConflict() {
+    if (backend.hasCas) return
+    lastDegradeAt = now()
+    lastDegradeReason = '本轮同步出现写冲突（conflicts 增长）'
+  }
+
+  function noteHolder(owner) {
+    if (!owner || backend.hasCas) return
+    const t = now()
+    holderObservations.push({ owner, at: t })
+    pruneHolderObservations(t)
+    if (new Set(holderObservations.map((o) => o.owner)).size >= 2) {
+      lastDegradeAt = t
+      lastDegradeReason = '租约在短时间内于多个设备间易主'
+    }
+  }
+
+  function refreshDegraded() {
+    if (backend.hasCas) {
+      status.degraded = false
+      status.degradedReason = null
+      return
+    }
+    const t = now()
+    pruneHolderObservations(t)
+    const flapping = new Set(holderObservations.map((o) => o.owner)).size >= 2
+    const active = lastDegradeAt != null && t - lastDegradeAt <= DEGRADE_WINDOW_MS
+    status.degraded = flapping || active
+    status.degradedReason = status.degraded ? lastDegradeReason : null
+  }
+
+  // 只在降级时给返回体加 warn，其余一律原样返回（向后兼容：旧调用方即便不读 warn 也照旧工作）
+  function attachDegradeWarn(result) {
+    if (!result || result.status === 'skipped' || !status.degraded) return result
+    return {
+      ...result,
+      warn: {
+        code: 'DEGRADED_MULTI_WRITER',
+        message: status.degradedReason
+          ? `${status.degradedReason}。当前后端无 CAS，可能丢更新，建议改用 Git 仓库后端`
+          : '当前后端无 CAS，检测到并发写迹象，可能丢更新，建议改用 Git 仓库后端',
+      },
+    }
+  }
 
   // 快路径：CAS 后端 + 本地自上次同步没动过 → 先读远端看看有没有事。
   // 命中时只花 2 个 GET，连写都不写（只读同步本来就不需要写权）。
@@ -173,7 +235,7 @@ export function createSync({
     }
   }
 
-  async function syncOnce() {
+  async function syncOnceCore() {
     if (running) return { status: 'skipped', reason: 'in-flight' }
     running = true
     // 一个 pass 内的读共享一次 GET（后端实现缓存），pass 结束即失效
@@ -207,6 +269,7 @@ export function createSync({
         status.phase = 'busy'
         status.busySkips++
         status.holder = { owner: typeof got.holder === 'string' ? got.holder : got.holder?.owner ?? null, expiresAt: got.expiresAt ?? null }
+        noteHolder(status.holder.owner) // 记录「别人在写」：短时间多个不同持租者 = 反复易主
         status.last = { at: now(), result: 'busy', reason: got.reason, holder: status.holder.owner }
         return { status: 'busy', reason: got.reason, holder: got.holder ?? null }
       }
@@ -230,6 +293,16 @@ export function createSync({
       backend.endPass?.()
       running = false
     }
+  }
+
+  // 外层包装：跑完一轮后评估「本轮是否出现多写者迹象」，翻译成 status.degraded 与返回体 warn。
+  // core 保持原样，确保单写者 / CAS 路径的既有语义与返回形状一字不差（只多一个可选的 warn）。
+  async function syncOnce() {
+    const conflictStart = status.conflicts
+    const result = await syncOnceCore()
+    if (status.conflicts > conflictStart) noteConflict()
+    refreshDegraded()
+    return attachDegradeWarn(result)
   }
 
   /** 轮询同步；返回 stop() */

@@ -93,6 +93,14 @@ export function deriveView(status = {}, { now = Date.now(), staleMs = 120_000 } 
       ? 'CAS 写前校验 · 免租约'
       : '租约（无 CAS）'
     : '—'
+  // 多写者降级：无 CAS 后端检测到并发写迹象时，面板必须红字说清「可能丢更新、请换后端」。
+  // 优先级高于「排队/让过」这类黄提示；但若本轮已同步失败（有 lastError），错误信息优先。
+  if (status.degraded && !err) {
+    tone = 'bad'
+    hintTone = 'bad'
+    hint = `检测到多写者并发：${status.degradedReason || '当前后端无 CAS'}；当前后端无 CAS，可能丢更新，请改用 Git 仓库后端`
+  }
+
   const items = [
     { key: 'local', label: '本地改动', value: status.localChanges ?? 0, tone: 'local' },
     { key: 'remote', label: '远端改动', value: status.remoteChanges ?? 0, tone: 'remote' },

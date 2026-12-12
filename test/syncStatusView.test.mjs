@@ -124,6 +124,27 @@ test('UI：提示条颜色分级——「排队/让过」是黄，「出错/存�
   assert.equal(quiet.hintTone, null)
 })
 
+test('UI：多写者降级 → 红色提示，明确说 Gist 无 CAS 可能丢更新', () => {
+  const v = deriveView(
+    { phase: 'idle', lastSyncAt: now, degraded: true, degradedReason: '租约在短时间内于多个设备间易主', backend: 'gist', hasCas: false },
+    { now },
+  )
+  assert.equal(v.tone, 'bad')
+  assert.equal(v.hintTone, 'bad')
+  assert.match(v.hint, /多写者/)
+  assert.match(v.hint, /无 CAS/)
+  assert.match(v.hint, /丢更新/)
+})
+
+test('UI：降级时若本轮同步已失败，错误信息仍然优先（不被降级提示盖掉）', () => {
+  const v = deriveView(
+    { phase: 'error', lastError: { code: 'READBACK_MISMATCH', message: '读回不符' }, degraded: true, degradedReason: 'x' },
+    { now },
+  )
+  assert.match(v.hint, /READBACK_MISMATCH/)
+  assert.equal(v.hint.includes('多写者'), false)
+})
+
 test('后端能力位：面板必须说清「这个后端有没有 CAS」', () => {
   const gist = deriveView({ backend: 'gist', hasCas: false, phase: 'idle', lastSyncAt: now }, { now })
   assert.equal(gist.meta.find((m) => m.key === 'backend').value, 'Gist · 租约（无 CAS）')

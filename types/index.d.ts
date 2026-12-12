@@ -65,6 +65,12 @@ export interface DocAdapter<TDoc = unknown> {
   size?(): number
 }
 
+/** 降级警告：无 CAS 后端检测到多写者迹象时挂到 syncOnce 结果上，绝不静默 */
+export interface SyncWarning {
+  code: string
+  message: string
+}
+
 export interface SyncSummary {
   at: number
   result: 'synced' | 'busy' | 'error'
@@ -104,6 +110,12 @@ export interface SyncStatus {
   pendingSince: number | null
   backend: string
   hasCas: boolean
+  /**
+   * 降级可见性：仅无 CAS 后端在「conflicts 增长 / 租约短时间内反复易主」时转 true；
+   * CAS 后端恒为 false。置 true 不会自动切后端，只是把「可能丢更新」显式暴露给调用方。
+   */
+  degraded: boolean
+  degradedReason: string | null
   /** 互斥策略：cas = 写入自带 baseSha（不写租约）；lease = 租约 + 写后读回 */
   mutex: 'cas' | 'lease'
 }
@@ -117,18 +129,22 @@ export interface SyncOk {
   sha: string | null
   mode: SnapshotMode | null
   fastPath?: boolean
+  /** 无 CAS 后端检测到多写者迹象时出现；旧调用方不读它也不受影响 */
+  warn?: SyncWarning
 }
 
 export interface SyncBusy {
   status: 'busy'
   reason: string
   holder?: string | null
+  warn?: SyncWarning
 }
 
 export interface SyncError {
   status: 'error'
   stage: 'acquire' | 'sync'
   error: Error
+  warn?: SyncWarning
 }
 
 export interface SyncSkipped {
@@ -254,6 +270,8 @@ export interface FakeBackend extends SnapshotBackend {
   readonly kind: 'fake'
   readonly writes: unknown[]
   readonly writeManyCalls: string[][]
+  /** 让接下来的 writeMany 失败 times 次（确定性复现 409/403/网络错误） */
+  failNextWrites(opts?: { code?: string; times?: number; retryAfterMs?: number; message?: string }): void
 }
 
 export function createGistBackend(opts: GistBackendOptions): GistBackend
