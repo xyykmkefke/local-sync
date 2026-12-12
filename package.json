@@ -113,6 +113,7 @@
     "probe:raw": "node tools/probe-raw-bisect.mjs",
     "count:migration": "node tools/count-migration.mjs",
     "test": "node --test",
+    "check:release": "node tools/check-release.mjs",
     "smoke:pack": "node tools/smoke-pack.mjs",
     "measure:engine": "node tools/measure-engine-size.mjs",
     "probe:engine": "node tools/probe-default-engine.mjs",
