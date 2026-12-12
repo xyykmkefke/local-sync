@@ -42,9 +42,9 @@ test('exports 映射与实际文件一致，且每个子路径都能解析', asy
   assert.equal(typeof root.createSync, 'function')
 })
 
-test('files 白名单只放 src、types 与 README（别把 4.2MB wasm 和截图塞进包里）', () => {
+test('files 白名单只放 src、types、README 与 CHANGELOG（别把 4.2MB wasm 和截图塞进包里）', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
-  assert.deepEqual(pkg.files.sort(), ['README.md', 'src', 'types'])
+  assert.deepEqual(pkg.files.sort(), ['CHANGELOG.md', 'README.md', 'src', 'types'])
   for (const banned of ['app', 'docs', 'tools', 'test', 'demo', 'node_modules']) {
     assert.ok(!pkg.files.includes(banned), `files 里不该有 ${banned}`)
   }

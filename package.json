@@ -16,7 +16,8 @@
   "files": [
     "src",
     "types",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "exports": {
     ".": {
