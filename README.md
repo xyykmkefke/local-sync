@@ -8,6 +8,8 @@
 
 把 Yjs / Loro 文档同步到**用户自己的** GitHub Gist、Git 仓库或本地文件，不需要自建服务器、不需要第三方账号、不造 CRDT 算法。一句话：给本地优先 PWA 补上「让 CRDT 真正跑在用户自己存储上」的那一层。
 
+**当前无 E2EE（端到端加密）**：数据以**明文**存放在用户自己的 Gist / Git 仓库 / 本地文件中，库不做客户端加密、不管理密钥；安全性依赖存储侧的访问控制（私有仓库 / secret gist、最小 scope 的 token）与 token 不外泄，详见 `SECURITY.md`。如需静态加密，由调用方在上游自行处理。
+
 **在线调试台**：<https://xyykmkefke.github.io/local-sync/app/>（GitHub Pages，只有 app/ 与 src/；纯前端、无后端，填的 Gist / 仓库 token 只存在你自己的浏览器里）。本地怎么起见 §4.4。
 
 > **边界（选型前必读）**：Gist 后端无 CAS，只支持单写者；多写者请用 Git 仓库后端（有 CAS，见 §4.7）。

@@ -1,5 +1,9 @@
 # SECURITY
 
+## 加密状态：无 E2EE
+
+**当前没有端到端加密**。文档内容以**明文**存放在用户自己的 Gist / Git 仓库 / 本地文件中，库本身不做任何加密、不管理密钥；安全性完全依赖存储侧的访问控制（私有仓库 / secret gist、最小 scope 的 token）与 token 不外泄。若需要静态加密，应由调用方在写入前自行加密（库层仅保留未来可选的 `encrypt` 钩子设想，尚未实现）。
+
 ## 这个库碰到什么敏感数据
 
 - **GitHub token**：由调用方传入（`createGistBackend({ token })` / `createRepoBackend({ token })`）。库本身不持久化、不上报、不写日志；演示页把它放在 `localStorage` 的 `local-sync:repo` / `local-sync:gist` 里，只在本机浏览器。
