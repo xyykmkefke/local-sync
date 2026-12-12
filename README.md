@@ -318,6 +318,34 @@ if (r.warn) {
 - CAS 后端（Git 仓库）`degraded` 恒为 `false`、永不附 `warn`；单写者路径的返回形状与成功语义一字不变——**旧调用方不读新字段也照常工作**。
 - 面板（`<sync-status>` / `deriveView`）在 `degraded` 时显示红字「检测到多写者并发……当前后端无 CAS，可能丢更新，请改用 Git 仓库后端」。
 
+### 4.8.2 结构化事件（可选）
+
+默认关闭。若你想把「每一轮同步」落成一行可审计的 JSONL（例如与 agent-guard 的审计链拼成同一条时间线），传一个 `eventLog` 打开即可——**不传就是旧行为，一个文件都不会创建**：
+
+```js
+import { createSync, createYjsAdapter, createGistBackend } from 'local-sync'
+
+const sync = createSync({
+  adapter: createYjsAdapter(peerId),
+  backend: createGistBackend({ gistId, token }),
+  owner: 'device-a',
+  eventLog: { enabled: true, path: './events.jsonl' }, // ← 唯一的新开关
+})
+await sync.syncOnce()
+```
+
+每次 `syncOnce` 结束后追加一行，字段对齐 `foundation-opt/charters/00-events-contract.md` 的最小共享契约：
+
+```json
+{"ts":"2026-12-12T09:15:03.004Z","actor":"device-a","action":"sync","target":"gist","result":"ok","prev_hash":"0000…0000","detail":{"status":"synced","changed":true,"bytes":2048},"hash":"0142a317…ac5c"}
+{"ts":"2026-12-12T09:15:05.780Z","actor":"device-a","action":"sync","target":"gist","result":"busy","prev_hash":"0142a317…ac5c","detail":{"status":"busy","reason":"别人持租约"},"hash":"6edae0b5…e961"}
+```
+
+- 字段：`ts / actor(=owner) / action(='sync') / target(=后端 kind) / result(ok|busy|error|skipped)`，外加 `prev_hash / hash` 组成文件内哈希链；`detail` 是可选下钻信息。
+- `result` 映射：`synced→ok`、`busy→busy`、`error→error`、`skipped→skipped`；冲突重试后仍成功记 `ok`，最终失败记 `error` 并带 `detail.code`。
+- **best-effort**：事件写入失败**不影响同步主流程**，只把错误记在 `status.eventLog.lastError`；成功条数在 `status.eventLog.written`。关闭时 `status.eventLog.enabled === false`。
+- 哈希复用本仓已有的 WebCrypto SHA-256（`src/fingerprint.js`），未新增任何加密依赖。
+
 ## 4.9 多写者长跑（soak）：并发不丢的时间证据
 
 上面所有并发结论都来自秒级测试。要回答「连续跑一刻钟、断网反复来了又走，还丢不丢」，用 `npm run soak`：

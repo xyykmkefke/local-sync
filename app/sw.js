@@ -65,6 +65,7 @@ const SHELL = [
   '../src/lease.js',
   '../src/snapshotStore.js',
   '../src/fingerprint.js',
+  '../src/eventLog.js',
   '../src/base64.js',
   '../src/tabs.js',
   '../src/deviceId.js',
