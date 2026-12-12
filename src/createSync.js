@@ -6,6 +6,7 @@
 import { createLease, LEASE_FILE, contentSha } from './lease.js'
 import { createSnapshotStore } from './snapshotStore.js'
 import { sha256Hex } from './fingerprint.js'
+import { createEventLog } from './eventLog.js'
 
 const sleepDefault = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -19,6 +20,7 @@ export function createSync({
   chunkChars = 300_000,
   sleep = sleepDefault,
   now = Date.now,
+  eventLog = null,
 } = {}) {
   if (!adapter) throw new Error('createSync: 需要 adapter')
   if (!backend) throw new Error('createSync: 需要 backend')
@@ -26,6 +28,8 @@ export function createSync({
 
   const lease = createLease({ backend, owner, ttlMs, confirmMs, sleep, now })
   const store = createSnapshotStore({ backend, chunkChars })
+  // 结构化事件（P0-3）：默认关闭；只有 eventLog.enabled && eventLog.path 才启用。
+  const events = eventLog && eventLog.enabled && eventLog.path ? createEventLog({ path: eventLog.path }) : null
   const status = {
     owner,
     phase: 'idle',
@@ -58,6 +62,14 @@ export function createSync({
     degradedReason: null,
     // 互斥策略：cas（乐观并发，无租约）| lease（租约 + 读回）
     mutex: backend.hasCas ? 'cas' : 'lease',
+    // 结构化事件（可选，P0-3）：默认 enabled=false；开启后每次 syncOnce 追加一行 JSONL。
+    // written 是成功落盘条数，lastError 是最近一次写入失败（不影响同步主流程）。
+    eventLog: {
+      enabled: !!events,
+      path: events ? events.path : null,
+      written: 0,
+      lastError: null,
+    },
   }
   let timer = null
   let running = false
@@ -295,6 +307,50 @@ export function createSync({
     }
   }
 
+  // 把一轮同步结果映射成契约事件（foundation-opt/charters/00-events-contract.md）。
+  // 只在 eventLog 开启时执行；任何异常都吞进 status.eventLog.lastError，不影响同步结果。
+  function eventResultOf(result) {
+    switch (result?.status) {
+      case 'synced': return 'ok'
+      case 'busy': return 'busy'
+      case 'skipped': return 'skipped'
+      case 'error': return 'error'
+      default: return 'unknown'
+    }
+  }
+
+  async function emitEvent(result) {
+    if (!events) return
+    const detail = { status: result?.status ?? null }
+    if (result?.status === 'synced') {
+      detail.changed = !!result.changed
+      detail.bytes = result.bytes
+    } else if (result?.status === 'busy') {
+      detail.reason = result.reason ?? null
+    } else if (result?.status === 'error') {
+      detail.stage = result.stage ?? null
+      detail.code = result.error?.code ?? null
+      detail.message = String(result.error?.message ?? result.error ?? '')
+    } else if (result?.status === 'skipped') {
+      detail.reason = result.reason ?? null
+    }
+    if (result?.warn) detail.warn = result.warn.code
+    try {
+      await events.append({
+        ts: new Date(now()).toISOString(),
+        actor: owner,
+        action: 'sync',
+        target: backend.kind ?? 'unknown',
+        result: eventResultOf(result),
+        detail,
+      })
+    } catch (e) {
+      status.eventLog.lastError = e
+    }
+    status.eventLog.written = events.written
+    status.eventLog.lastError = events.lastError ?? status.eventLog.lastError
+  }
+
   // 外层包装：跑完一轮后评估「本轮是否出现多写者迹象」，翻译成 status.degraded 与返回体 warn。
   // core 保持原样，确保单写者 / CAS 路径的既有语义与返回形状一字不差（只多一个可选的 warn）。
   async function syncOnce() {
@@ -302,7 +358,9 @@ export function createSync({
     const result = await syncOnceCore()
     if (status.conflicts > conflictStart) noteConflict()
     refreshDegraded()
-    return attachDegradeWarn(result)
+    const finalResult = attachDegradeWarn(result)
+    await emitEvent(finalResult)
+    return finalResult
   }
 
   /** 轮询同步；返回 stop() */

@@ -118,6 +118,17 @@ export interface SyncStatus {
   degradedReason: string | null
   /** 互斥策略：cas = 写入自带 baseSha（不写租约）；lease = 租约 + 写后读回 */
   mutex: 'cas' | 'lease'
+  /** 结构化事件（可选，P0-3）：默认 enabled=false；开启后每轮 syncOnce 追加一行 JSONL */
+  eventLog: SyncEventLogStatus
+}
+
+export interface SyncEventLogStatus {
+  enabled: boolean
+  path: string | null
+  /** 成功落盘的条数 */
+  written: number
+  /** 最近一次写入失败（best-effort，不影响同步主流程），无则为 null */
+  lastError: Error | null
 }
 
 export interface SyncOk {
