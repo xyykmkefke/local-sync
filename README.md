@@ -16,7 +16,7 @@
 
 **进行中 · M0/M1/M2/M3 已落地**（2026-12-01，2026-12-03 收尾）。状态与阻塞项见 `STATUS.md`；M0 实测数据见 `docs/M0-验证结果.md`；租约协议见 `docs/M1-租约协议.md`；分片与状态面板见 `docs/M2-分片与状态面板.md`；演示应用与迁移见 `docs/M3-调试台与迁移.md`、`docs/M3-迁移指南.md`。
 
-这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：130 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。仓库已于 2026-12-02 转为 **public**：匿名 `git clone` 与 raw README（200）都验过，历史里的 token/私有 gist 引用也逐棵提交扫过（只剩占位符与测试夹具）。
+这里的每条结论都尽量配一个可重跑的命令或断言，而不是只写在文档里。CI 在 GitHub 上跑两个系统（Linux + Windows，见上方徽章）：149 项单测 × 2，另一个 job 专门验 `npm pack` 出来的 tarball 能装进空目录并跑通两种引擎——Windows 那组不是凑数，本仓一批坑（动态 `import()` 不认裸路径、`spawnSync` 走 shell 时含空格路径被截断）只在 Windows 上才暴露。许可 MIT（见 `LICENSE`）。仓库已于 2026-12-02 转为 **public**：匿名 `git clone` 与 raw README（200）都验过，历史里的 token/私有 gist 引用也逐棵提交扫过（只剩占位符与测试夹具）。
 
 ## 3. 依赖与运行环境
 
