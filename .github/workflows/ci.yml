@@ -27,6 +27,7 @@ jobs:
           # check:release 要读 git tag 校验 version/CHANGELOG/tag 三者一致，
           # 默认 fetch-depth:1 拿不到历史 tag。
           fetch-depth: 0
+          lfs: true
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
@@ -48,6 +49,8 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@v7
+        with:
+          lfs: true
       - uses: actions/setup-node@v5
         with:
           node-version: 22
