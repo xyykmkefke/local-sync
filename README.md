@@ -1,5 +1,7 @@
 # local-sync
 
+> **已封存（2026-12-18）**：本仓库不再维护、不接受功能改动；内容保留供查阅与复用。封存原因与复用提示见 [STATUS.md](STATUS.md)；解封须先在工作区 `TODO.md` 封存登记表登记原因。
+
 [![ci](https://github.com/xyykmkefke/local-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/xyykmkefke/local-sync/actions/workflows/ci.yml) [![pages](https://github.com/xyykmkefke/local-sync/actions/workflows/pages.yml/badge.svg)](https://github.com/xyykmkefke/local-sync/actions/workflows/pages.yml) [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](package.json)
 
 [English README（简版）](./README.en.md)
