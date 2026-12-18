@@ -136,7 +136,7 @@
     "yjs": "13.6.33"
   },
   "devDependencies": {
-    "playwright": "^1.65.1",
+    "playwright": "^1.66.0",
     "typescript": "7.0"
   },
   "repository": {
