@@ -21,13 +21,14 @@ export function createSync({
   sleep = sleepDefault,
   now = Date.now,
   eventLog = null,
+  encrypt = null,
 } = {}) {
   if (!adapter) throw new Error('createSync: 需要 adapter')
   if (!backend) throw new Error('createSync: 需要 backend')
   if (!owner) throw new Error('createSync: 需要 owner（设备标识）')
 
   const lease = createLease({ backend, owner, ttlMs, confirmMs, sleep, now })
-  const store = createSnapshotStore({ backend, chunkChars })
+  const store = createSnapshotStore({ backend, chunkChars, encrypt })
   // 结构化事件（P0-3）：默认关闭；只有 eventLog.enabled && eventLog.path 才启用。
   const events = eventLog && eventLog.enabled && eventLog.path ? createEventLog({ path: eventLog.path }) : null
   const status = {
@@ -56,6 +57,8 @@ export function createSync({
     // 后端能力位：状态面板用它把「这个后端有没有 CAS」说清楚，而不是让用户去翻文档
     backend: backend.kind ?? 'unknown',
     hasCas: !!backend.hasCas,
+    // 端到端加密是否启用（仅可视化用；默认 false，落盘保持明文，与旧版完全一致）
+    encrypted: !!encrypt,
     // 降级可见性（P0-2）：只在「无 CAS 后端」上，检测到多写者迹象时转 true。
     // 这只是把「可能丢更新」显式说出来，绝不自动切后端、也不改单写者成功语义。
     degraded: false,

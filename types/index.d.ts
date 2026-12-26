@@ -110,6 +110,8 @@ export interface SyncStatus {
   pendingSince: number | null
   backend: string
   hasCas: boolean
+  /** 端到端加密是否启用（默认 false，落盘保持明文，与旧版完全一致） */
+  encrypted: boolean
   /**
    * 降级可见性：仅无 CAS 后端在「conflicts 增长 / 租约短时间内反复易主」时转 true；
    * CAS 后端恒为 false。置 true 不会自动切后端，只是把「可能丢更新」显式暴露给调用方。
@@ -176,6 +178,21 @@ export interface CreateSyncOptions {
   chunkChars?: number
   sleep?: (ms: number) => Promise<unknown>
   now?: () => number
+  /**
+   * 可选端到端加密（E2EE）。默认不传 = 关闭：明文落盘、行为与旧版完全一致。
+   * 传入后快照在后端落盘前用 AES-256-GCM 加密（PBKDF2 从口令派生 key），
+   * 读回后解密；仍能读旧的明文快照以实现平滑迁移。两端须用同一 passphrase。
+   */
+  encrypt?: EncryptOptions
+}
+
+export interface EncryptOptions {
+  /** 口令：PBKDF2-SHA256 派生 AES-256-GCM key。必填且非空。 */
+  passphrase: string
+  /** PBKDF2 迭代次数（默认 150000）。仅影响加密方；解密从信封自带读取，无需两端一致。 */
+  iterations?: number
+  /** GCM 附加认证数据（默认 'local-sync/e2ee/v1'）。加密解密两端必须一致，否则解密失败。 */
+  aad?: string
 }
 
 export interface StartOptions {
