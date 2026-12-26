@@ -136,8 +136,8 @@
     "yjs": "13.6.33"
   },
   "devDependencies": {
-    "playwright": "^1.65.1",
-    "typescript": "7.0"
+    "playwright": "^1.66.1",
+    "typescript": "7.1"
   },
   "repository": {
     "url": "git+https://github.com/xyykmkefke/local-sync.git",
