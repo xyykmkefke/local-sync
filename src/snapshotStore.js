@@ -3,13 +3,39 @@
 // 所以大快照必须切片存放，并用 manifest 做提交点与完整性凭据。
 import { sha256Hex } from './fingerprint.js'
 import { bytesToBase64, base64ToBytes } from './base64.js'
+import { encryptBytes, decryptBytes, isEncrypted } from './crypto.js'
 
 export const MANIFEST_FILE = 'sync.manifest.json'
 export const SINGLE_FILE = 'sync.loro.b64'
 const PREFIX = 'sync'
 
-export function createSnapshotStore({ backend, chunkChars = 300_000 } = {}) {
+// 可选 E2EE：encrypt = { passphrase, iterations?, aad? }。默认 null = 完全旧行为（明文落盘）。
+function normalizePassphrase(encrypt) {
+  if (encrypt == null) return null
+  const p = encrypt.passphrase
+  if (typeof p !== 'string' || p.length === 0) {
+    throw new Error('createSnapshotStore: encrypt.passphrase 必须是非空字符串')
+  }
+  return p
+}
+
+export function createSnapshotStore({ backend, chunkChars = 300_000, encrypt = null } = {}) {
   if (!backend) throw new Error('createSnapshotStore: 需要 backend')
+  const passphrase = normalizePassphrase(encrypt)
+  const encIterations = encrypt?.iterations
+  const encAad = encrypt?.aad
+
+  // 序列化层接缝：密文只在「base64 编码前后」进出，manifest.sha256 / 文件名 / baseSha
+  // 仍全部按明文算，因此并发、lease、快路径的 sha 语义与不加密时完全一致。
+  async function decodeStored(raw) {
+    if (!passphrase) return raw
+    if (isEncrypted(raw)) return decryptBytes({ envelope: raw, passphrase, aad: encAad })
+    return raw // 旧版明文快照：启用加密后依然可读（平滑迁移）
+  }
+  async function encodeStored(plain) {
+    if (!passphrase) return plain
+    return encryptBytes({ plaintext: plain, passphrase, iterations: encIterations, aad: encAad })
+  }
 
   /** 读当前快照：优先 manifest（分片），回退旧版单文件 */
   async function read() {
@@ -17,7 +43,7 @@ export function createSnapshotStore({ backend, chunkChars = 300_000 } = {}) {
     if (!m) {
       const legacy = await backend.read(SINGLE_FILE)
       if (!legacy) return null
-      const bytes = base64ToBytes(legacy.content)
+      const bytes = await decodeStored(base64ToBytes(legacy.content))
       return { bytes, sha: await sha256Hex(bytes), rev: legacy.sha, mode: 'single', names: [SINGLE_FILE] }
     }
     let manifest
@@ -39,7 +65,7 @@ export function createSnapshotStore({ backend, chunkChars = 300_000 } = {}) {
       }
       parts.push(f.content)
     }
-    const bytes = base64ToBytes(parts.join(''))
+    const bytes = await decodeStored(base64ToBytes(parts.join('')))
     const sha = await sha256Hex(bytes)
     if (manifest.sha256 && sha !== manifest.sha256) {
       const err = new Error('分片拼接后指纹不符（截断或损坏）')
@@ -66,8 +92,9 @@ export function createSnapshotStore({ backend, chunkChars = 300_000 } = {}) {
    * leaseEntry 可并入「提交那一次 PATCH」，省一次往返。
    */
   async function write(bytes, { rev = null, prevMode = null, leaseEntry = null } = {}) {
-    const b64 = bytesToBase64(bytes)
-    const wholeSha = await sha256Hex(bytes)
+    const stored = await encodeStored(bytes)
+    const b64 = bytesToBase64(stored)
+    const wholeSha = await sha256Hex(bytes) // 明文指纹：文件名与 manifest.sha256 都按明文算
 
     if (b64.length <= chunkChars) {
       const baseSha = prevMode === 'chunked' ? null : rev
